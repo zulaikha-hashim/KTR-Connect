@@ -102,6 +102,15 @@ class ChatbotInfoTest extends TestCase
             'content' => 'Current registration instructions.',
             'status' => 'pending',
         ]);
+        $previousVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Previously deployed information',
+            'content' => 'Previously public content.',
+            'status' => 'deployed',
+            'is_current' => true,
+        ]);
 
         $this->post("/chatbot-info/{$chatbot->id}/deploy")
             ->assertRedirect(route('admin', ['modal' => 'chatbot']))
@@ -121,6 +130,84 @@ class ChatbotInfoTest extends TestCase
             'chatbot_info_id' => $chatbot->id,
             'status' => 'deployed',
             'is_current' => true,
+        ]);
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $previousVersion->id,
+            'status' => 'archived',
+            'is_current' => false,
+        ]);
+    }
+
+    public function test_deploying_a_draft_archives_the_previous_deployment(): void
+    {
+        $chatbot = ChatbotInfo::create([
+            'title' => 'Currently deployed information',
+            'content' => 'Current public content.',
+            'status' => 'deployed',
+        ]);
+        $currentVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Currently deployed information',
+            'content' => 'Current public content.',
+            'status' => 'deployed',
+            'is_current' => true,
+        ]);
+        $draftVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'General Assistance',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Updated assistance information',
+            'keywords' => 'help, support',
+            'content' => 'Updated public content.',
+            'faqs' => [['question' => 'How can I get help?', 'answer' => 'Contact the office.']],
+            'admin_id' => 'En. Razak',
+            'status' => 'draft',
+            'is_current' => false,
+        ]);
+
+        $this->post("/chatbot-info/{$chatbot->id}/versions/{$draftVersion->id}/deploy")
+            ->assertRedirect(route('admin', ['modal' => 'chatbot']))
+            ->assertSessionHas('success', 'Chatbot deployed successfully.');
+
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $currentVersion->id,
+            'status' => 'archived',
+            'is_current' => false,
+        ]);
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $draftVersion->id,
+            'status' => 'deployed',
+            'is_current' => true,
+        ]);
+        $this->assertSame('Updated assistance information', $chatbot->fresh()->title);
+        $this->assertSame('Updated public content.', $chatbot->fresh()->content);
+        $this->assertSame('deployed', $chatbot->fresh()->status);
+    }
+
+    public function test_only_draft_versions_can_be_deployed_from_the_list(): void
+    {
+        $chatbot = ChatbotInfo::create([
+            'title' => 'Archived information',
+            'content' => 'Historical content.',
+        ]);
+        $version = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Archived information',
+            'content' => 'Historical content.',
+            'status' => 'archived',
+            'is_current' => false,
+        ]);
+
+        $this->post("/chatbot-info/{$chatbot->id}/versions/{$version->id}/deploy")
+            ->assertStatus(409);
+
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $version->id,
+            'status' => 'archived',
         ]);
     }
 

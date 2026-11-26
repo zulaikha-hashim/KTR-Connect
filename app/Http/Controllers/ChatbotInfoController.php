@@ -62,10 +62,7 @@ class ChatbotInfoController extends Controller
                 'Save the chatbot as a draft before deploying it.',
             );
 
-            ChatbotInfoVersion::query()
-                ->where('chatbot_info_id', $chatbot->id)
-                ->where('is_current', true)
-                ->update(['is_current' => false]);
+            $this->archiveCurrentDeployment($chatbot->id);
 
             $chatbot->update(['status' => 'deployed']);
             $chatbot = $chatbot->fresh();
@@ -76,6 +73,44 @@ class ChatbotInfoController extends Controller
                 'action' => 'Deployed',
                 'status' => 'deployed',
                 'admin_id' => $chatbot->admin_id,
+            ]);
+        });
+
+        return redirect()->route('admin', ['modal' => 'chatbot'])->with('success', 'Chatbot deployed successfully.');
+    }
+
+    public function deployVersion($id, $versionId)
+    {
+        DB::transaction(function () use ($id, $versionId) {
+            $chatbot = ChatbotInfo::whereKey($id)->lockForUpdate()->firstOrFail();
+            $version = ChatbotInfoVersion::query()
+                ->where('chatbot_info_id', $chatbot->id)
+                ->lockForUpdate()
+                ->findOrFail($versionId);
+
+            abort_unless($version->status === 'draft', 409, 'Only draft versions can be deployed.');
+
+            $this->archiveCurrentDeployment($chatbot->id);
+            $chatbot->update([
+                'category' => $version->category,
+                'target_audience' => $version->target_audience,
+                'title' => $version->title,
+                'keywords' => $version->keywords,
+                'content' => $version->content,
+                'faqs' => $version->faqs ?? [],
+                'admin_id' => $version->admin_id,
+                'status' => 'deployed',
+            ]);
+            $version->update([
+                'status' => 'deployed',
+                'is_current' => true,
+            ]);
+
+            ChatbotInfoLog::create([
+                'chatbot_info_id' => $chatbot->id,
+                'action' => 'Deployed',
+                'status' => 'deployed',
+                'admin_id' => $version->admin_id,
             ]);
         });
 
@@ -117,5 +152,18 @@ class ChatbotInfoController extends Controller
             'status' => $status,
             'is_current' => $isCurrent,
         ]);
+    }
+
+    private function archiveCurrentDeployment(int $chatbotId): void
+    {
+        ChatbotInfoVersion::query()
+            ->where('chatbot_info_id', $chatbotId)
+            ->where('status', 'deployed')
+            ->where('is_current', true)
+            ->update([
+                'status' => 'archived',
+                'is_current' => false,
+                'updated_at' => now(),
+            ]);
     }
 }

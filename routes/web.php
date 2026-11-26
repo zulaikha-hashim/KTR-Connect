@@ -45,14 +45,16 @@ Route::get('/admin', function () {
 
     $chatbotLogs = ChatbotInfoLog::query()
         ->where('chatbot_info_id', $chatbot->id)
+        ->whereIn('action', ['Draft saved', 'Deployed'])
         ->latest('id')
-        ->limit(8)
+        ->limit(5)
         ->get();
     $chatbotVersions = ChatbotInfoVersion::query()
         ->where('chatbot_info_id', $chatbot->id)
-        ->latest('created_at')
+        ->latest('updated_at')
         ->latest('id')
         ->get();
+    $lastDeployedVersion = $chatbotVersions->firstWhere('status', 'deployed');
 
     $applications = ActivityApplication::query()
         ->whereIn('status', ['pending', 'approved', 'rejected'])
@@ -68,6 +70,7 @@ Route::get('/admin', function () {
         'chatbot' => $chatbot,
         'chatbotLogs' => $chatbotLogs,
         'chatbotVersions' => $chatbotVersions,
+        'lastDeployedAt' => $lastDeployedVersion?->updated_at,
         'showChatbot' => request()->query('modal') === 'chatbot',
         'successMessage' => session('success'),
     ]);
@@ -82,6 +85,8 @@ Route::get('/admin/activity-applications/{application}/document', [ActivityAppli
 // Chatbot Management Routes
 Route::put('/chatbot-info/{id}', [ChatbotInfoController::class, 'update'])->name('chatbot.update');
 Route::post('/chatbot-info/{id}/deploy', [ChatbotInfoController::class, 'deploy'])->name('chatbot.deploy');
+Route::post('/chatbot-info/{id}/versions/{versionId}/deploy', [ChatbotInfoController::class, 'deployVersion'])
+    ->name('chatbot.versions.deploy');
 Route::post('/chatbot-info/{id}/submit', [ChatbotInfoController::class, 'deploy'])->name('chatbot.submit');
 Route::delete('/chatbot-info/{id}/versions/{versionId}', [ChatbotInfoController::class, 'destroyVersion'])
     ->name('chatbot.versions.destroy');
