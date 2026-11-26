@@ -66,7 +66,22 @@ class ChatbotInfoController extends Controller
 
             $chatbot->update(['status' => 'deployed']);
             $chatbot = $chatbot->fresh();
-            $this->createVersion($chatbot, 'deployed', true);
+            $draftVersion = ChatbotInfoVersion::query()
+                ->where('chatbot_info_id', $chatbot->id)
+                ->where('status', 'draft')
+                ->latest('created_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if ($draftVersion) {
+                $draftVersion->update([
+                    'status' => 'deployed',
+                    'is_current' => true,
+                ]);
+            } else {
+                $this->createVersion($chatbot, 'deployed', true);
+            }
 
             ChatbotInfoLog::create([
                 'chatbot_info_id' => $chatbot->id,

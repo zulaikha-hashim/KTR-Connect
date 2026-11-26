@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const defaultContent = "1. Check Registration Period: Ensure your cohort's window is active in the KTR Portal.\n2. Browse Available Blocks: Review room configurations for Block TR01 - TR06.\n3. Review Eligibility & Merit Cutoff: Verify minimum collegiate merit requirement (≥ 65 merit points).\n4. Select Desired Room & Bed: Choose your vacant bed slot (Bed A or Bed B).\n5. Confirm & Submit Reservation: Finalize acknowledgment of UTM Residential Regulations.\n6. Need Assistance? Contact your assigned Felo Penasihat Blok or visit the KTR Administration Office.";
 
@@ -25,6 +25,9 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
   const [editorVersion, setEditorVersion] = useState(null);
   const [isRestoringVersion, setIsRestoringVersion] = useState(false);
   const [deployingVersionId, setDeployingVersionId] = useState(null);
+  const [isDeploying, setIsDeploying] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState(chatbot?.updated_at ?? null);
+  const [toastMessage, setToastMessage] = useState(successMessage ?? '');
   const form = useForm({
     category: chatbot?.category ?? 'Registration Guidelines',
     target_audience: chatbot?.target_audience ?? 'All Undergraduate Residents',
@@ -34,17 +37,40 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
     faqs: chatbot?.faqs?.length ? chatbot.faqs : defaultFaqs,
   });
 
-  const saveChatbot = (event, status) => {
+  useEffect(() => {
+    if (successMessage) {
+      setToastMessage(successMessage);
+    }
+  }, [successMessage]);
+
+  useEffect(() => {
+    if (!toastMessage) {
+      return undefined;
+    }
+
+    const timeoutId = window.setTimeout(() => setToastMessage(''), 4000);
+    return () => window.clearTimeout(timeoutId);
+  }, [toastMessage]);
+
+  const saveChatbot = (event) => {
     event?.preventDefault();
-    form.transform((data) => ({ ...data, status }));
+    form.transform((data) => ({ ...data, status: 'draft' }));
     form.put(`/chatbot-info/${chatbot?.id ?? 1}`, {
       preserveScroll: true,
+      onSuccess: (page) => {
+        form.defaults();
+        setEditorVersion(null);
+        setIsRestoringVersion(false);
+        setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
+        setToastMessage(page.props.successMessage ?? 'Draft saved successfully.');
+      },
     });
   };
 
   const openCurrentEditor = () => {
     setEditorVersion(null);
     setIsRestoringVersion(false);
+    setLastSavedAt(chatbot?.updated_at ?? null);
     form.setData({
       category: chatbot?.category ?? 'Registration Guidelines',
       target_audience: chatbot?.target_audience ?? 'All Undergraduate Residents',
@@ -59,6 +85,7 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
   const loadVersionIntoEditor = (version, restore = false) => {
     setEditorVersion(version);
     setIsRestoringVersion(restore);
+    setLastSavedAt(version.updated_at || version.created_at || null);
     form.setData({
       category: version.category,
       target_audience: version.target_audience,
@@ -68,6 +95,38 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
       faqs: version.faqs?.length ? version.faqs : defaultFaqs,
     });
     setView('editor');
+  };
+
+  const discardChanges = () => {
+    form.reset();
+    form.clearErrors();
+    setEditorVersion(null);
+    setIsRestoringVersion(false);
+    setLastSavedAt(chatbot?.updated_at ?? null);
+  };
+
+  const deployBot = () => {
+    if (form.isDirty || isRestoringVersion || chatbot?.status !== 'draft') {
+      setToastMessage('Save this version as a draft before deploying it.');
+      return;
+    }
+
+    if (!window.confirm('Deploy the saved draft? This will publish it and archive the previous deployed version.')) {
+      return;
+    }
+
+    setIsDeploying(true);
+    router.post(`/chatbot-info/${chatbot?.id ?? 1}/deploy`, {}, {
+      preserveScroll: true,
+      onSuccess: (page) => {
+        form.defaults();
+        setEditorVersion(null);
+        setIsRestoringVersion(false);
+        setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
+        setToastMessage(page.props.successMessage ?? 'Chatbot deployed successfully.');
+      },
+      onFinish: () => setIsDeploying(false),
+    });
   };
 
   const deleteVersion = (version) => {
@@ -96,14 +155,17 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
 
   const fieldClass = 'w-full rounded-lg bg-surface-container-low px-3 py-2 font-body-md text-body-md text-on-surface focus:bg-surface-container focus:outline-none focus:ring-2 focus:ring-primary/20';
   const labelClass = 'mb-1.5 block font-label-sm text-label-sm font-semibold uppercase tracking-wide text-secondary';
-  const currentEditorStatus = isRestoringVersion
-    ? 'draft'
+  const hasUnsavedChanges = form.isDirty || isRestoringVersion;
+  const currentEditorStatus = hasUnsavedChanges
+    ? 'unsaved'
     : editorVersion?.status ?? (chatbot?.status === 'deployed' ? 'deployed' : 'draft');
   const editorStatusClass = currentEditorStatus === 'deployed'
     ? 'bg-tertiary-fixed text-tertiary'
     : currentEditorStatus === 'archived'
       ? 'bg-surface-container text-secondary'
-      : 'bg-amber-100 text-amber-900';
+      : currentEditorStatus === 'unsaved'
+        ? 'bg-primary-fixed text-primary'
+        : 'bg-amber-100 text-amber-900';
   const versionCounts = {
     all: chatbotVersions.length,
     draft: chatbotVersions.filter((version) => version.status === 'draft').length,
@@ -119,9 +181,12 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
 
   return (
     <div className="mx-auto w-full max-w-[1800px] pb-space-xl">
-      {successMessage && (
-        <div className="mb-space-md rounded-xl bg-tertiary p-space-md font-label-md text-label-md text-on-tertiary shadow-sm" role="status" aria-live="polite">
-          {successMessage}
+      {toastMessage && (
+        <div className="fixed right-4 top-20 z-50 flex max-w-md items-center justify-between gap-space-md rounded-xl bg-tertiary p-space-md font-label-md text-label-md text-on-tertiary shadow-lg" role="status" aria-live="polite">
+          <span>{toastMessage}</span>
+          <button type="button" onClick={() => setToastMessage('')} className="rounded-lg p-1 hover:bg-tertiary-container" aria-label="Dismiss notification">
+            <span className="material-symbols-outlined text-[18px]">close</span>
+          </button>
         </div>
       )}
 
@@ -143,15 +208,15 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
             <div className="flex flex-col items-start gap-2 sm:items-end">
               <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-label-md text-label-md font-semibold ${editorStatusClass}`}>
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                {currentEditorStatus === 'archived' ? 'Archived' : currentEditorStatus === 'deployed' ? 'Deployed' : 'Draft'}
+                {currentEditorStatus === 'unsaved' ? 'Unsaved changes' : currentEditorStatus === 'archived' ? 'Archived' : currentEditorStatus === 'deployed' ? 'Deployed' : 'Draft'}
               </span>
               <p className="font-body-sm text-body-sm text-secondary">
-                Last saved: <strong className="text-on-surface">{formatLogDate(editorVersion?.updated_at || chatbot?.updated_at)}</strong>
+                Last saved: <strong className="text-on-surface">{formatLogDate(lastSavedAt)}</strong>
               </p>
             </div>
           </header>
           <section className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
-        <form onSubmit={(event) => saveChatbot(event, 'pending')} className="space-y-space-lg p-space-lg">
+        <form onSubmit={saveChatbot} className="space-y-space-lg p-space-lg">
           <section className="space-y-space-md border-b border-surface-container pb-space-lg">
             <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">Response Details</h2>
           <div className="grid grid-cols-1 gap-space-md md:grid-cols-2">
@@ -254,22 +319,35 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
             <FieldError message={form.errors.faqs} />
           </section>
 
-          <div className="flex flex-col items-start justify-between gap-space-md border-t border-surface-container pt-space-md sm:flex-row sm:items-center">
-            <p className="font-body-sm text-body-sm text-secondary">
-              Last Updated: <strong className="text-on-surface">{chatbot?.updated_at ? new Date(chatbot.updated_at).toLocaleString() : 'Not updated yet'}</strong> by <strong className="text-on-surface">{chatbot?.admin_id ?? 'En. Razak'}</strong>
-            </p>
-            <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">
-              <button type="button" onClick={() => form.reset()} className="rounded-lg px-4 py-2 font-label-md text-label-md text-secondary hover:bg-surface-container">Reset</button>
-              <button type="button" onClick={() => saveChatbot(null, 'draft')} disabled={form.processing} className="rounded-lg bg-surface-container-high px-4 py-2 font-label-md text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-variant disabled:cursor-not-allowed disabled:opacity-60">
-                {form.processing ? 'Saving...' : 'Save as Draft'}
+        </form>
+          </section>
+          <div className="sticky bottom-0 z-30 mt-space-md flex flex-col gap-space-sm rounded-xl border border-surface-container bg-surface-container-lowest/95 p-space-md shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+            <button
+              type="button"
+              onClick={discardChanges}
+              className="self-start rounded-lg px-2 py-2 font-label-md text-label-md font-semibold text-secondary hover:bg-surface-container sm:self-auto"
+            >
+              Discard changes
+            </button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => saveChatbot(null)}
+                disabled={form.processing}
+                className="rounded-lg bg-surface-container-high px-4 py-2 font-label-md text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-variant disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {form.processing ? 'Saving...' : 'Save Draft'}
               </button>
-              <button type="submit" disabled={form.processing} className="rounded-lg bg-primary px-5 py-2 font-label-md text-label-md font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60">
-                {form.processing ? 'Saving...' : 'Save Changes'}
+              <button
+                type="button"
+                onClick={deployBot}
+                disabled={isDeploying}
+                className="rounded-lg bg-primary px-5 py-2 font-label-md text-label-md font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isDeploying ? 'Deploying...' : 'Deploy Chatbot'}
               </button>
             </div>
           </div>
-        </form>
-          </section>
         </>
       ) : (
         <>

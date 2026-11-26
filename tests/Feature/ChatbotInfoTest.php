@@ -186,6 +186,48 @@ class ChatbotInfoTest extends TestCase
         $this->assertSame('deployed', $chatbot->fresh()->status);
     }
 
+    public function test_deploying_the_saved_chatbot_draft_promotes_it_and_archives_the_previous_version(): void
+    {
+        $chatbot = ChatbotInfo::create([
+            'title' => 'Saved draft information',
+            'content' => 'Saved draft content.',
+            'status' => 'draft',
+        ]);
+        $previousVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Previous deployed information',
+            'content' => 'Previous public content.',
+            'status' => 'deployed',
+            'is_current' => true,
+        ]);
+        $draftVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'General Assistance',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Saved draft information',
+            'content' => 'Saved draft content.',
+            'status' => 'draft',
+            'is_current' => false,
+        ]);
+
+        $this->post("/chatbot-info/{$chatbot->id}/deploy")
+            ->assertRedirect(route('admin', ['modal' => 'chatbot']));
+
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $draftVersion->id,
+            'status' => 'deployed',
+            'is_current' => true,
+        ]);
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $previousVersion->id,
+            'status' => 'archived',
+            'is_current' => false,
+        ]);
+        $this->assertSame(2, ChatbotInfoVersion::where('chatbot_info_id', $chatbot->id)->count());
+    }
+
     public function test_only_draft_versions_can_be_deployed_from_the_list(): void
     {
         $chatbot = ChatbotInfo::create([
@@ -260,6 +302,10 @@ class ChatbotInfoTest extends TestCase
             'chatbot_info_id' => $chatbot->id,
             'action' => 'Draft saved',
             'status' => 'draft',
+        ]);
+        $this->assertDatabaseMissing('chatbot_info_logs', [
+            'chatbot_info_id' => $chatbot->id,
+            'action' => 'Changes submitted for review',
         ]);
         $this->assertDatabaseHas('chatbot_info_versions', [
             'chatbot_info_id' => $chatbot->id,
