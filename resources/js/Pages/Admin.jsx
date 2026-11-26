@@ -58,7 +58,6 @@ const adminNavigation = [
         icon: 'fact_check',
         path: 'activity-reviews-and-approvals',
         href: '/admin',
-        active: true,
       },
       {
         label: 'Update Chatbot Information',
@@ -133,6 +132,20 @@ export default function Admin({ applications: submittedApplications = [], chatbo
   const applications = useMemo(
     () => submittedApplications.map(toReviewApplication),
     [submittedApplications],
+  );
+  const navigationSections = useMemo(
+    () => adminNavigation.map((section) => ({
+      ...section,
+      items: section.items.map((item) => ({
+        ...item,
+        active: item.path === 'update-chatbot-information'
+          ? showChatbot
+          : item.path === 'activity-reviews-and-approvals'
+            ? !showChatbot
+            : item.active,
+      })),
+    })),
+    [showChatbot],
   );
   const [selectedId, setSelectedId] = useState(null);
   const [activeFilter, setActiveFilter] = useState('pending');
@@ -251,7 +264,7 @@ export default function Admin({ applications: submittedApplications = [], chatbo
 
   return (
     <AppLayout
-      navigationSections={adminNavigation}
+      navigationSections={navigationSections}
       profile={adminProfile}
       sessionLabel="Academic Session: Sem 1, 2026/2027"
     >

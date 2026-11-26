@@ -1,5 +1,6 @@
 import { router, useForm } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
+import { Eye, Pencil, Rocket, Trash2 } from 'lucide-react';
 
 const defaultContent = "1. Check Registration Period: Ensure your cohort's window is active in the KTR Portal.\n2. Browse Available Blocks: Review room configurations for Block TR01 - TR06.\n3. Review Eligibility & Merit Cutoff: Verify minimum collegiate merit requirement (≥ 65 merit points).\n4. Select Desired Room & Bed: Choose your vacant bed slot (Bed A or Bed B).\n5. Confirm & Submit Reservation: Finalize acknowledgment of UTM Residential Regulations.\n6. Need Assistance? Contact your assigned Felo Penasihat Blok or visit the KTR Administration Office.";
 
@@ -18,10 +19,24 @@ function formatLogDate(value) {
   return value ? new Date(value).toLocaleString() : 'Date unavailable';
 }
 
+function toLocalDateInputValue(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [], lastDeployedAt = null, successMessage = null }) {
   const [view, setView] = useState('list');
   const [activeFilter, setActiveFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [viewingVersion, setViewingVersion] = useState(null);
   const [editorVersion, setEditorVersion] = useState(null);
   const [isRestoringVersion, setIsRestoringVersion] = useState(false);
   const [deployingVersionId, setDeployingVersionId] = useState(null);
@@ -166,17 +181,20 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
       : currentEditorStatus === 'unsaved'
         ? 'bg-primary-fixed text-primary'
         : 'bg-amber-100 text-amber-900';
-  const versionCounts = {
-    all: chatbotVersions.length,
-    draft: chatbotVersions.filter((version) => version.status === 'draft').length,
-    deployed: chatbotVersions.filter((version) => version.status === 'deployed').length,
-    archived: chatbotVersions.filter((version) => version.status === 'archived').length,
-  };
-  const filteredVersions = chatbotVersions.filter((version) => {
-    const matchesStatus = activeFilter === 'all' || version.status === activeFilter;
+  const matchingVersions = chatbotVersions.filter((version) => {
     const searchText = `${version.title} ${version.category} ${version.admin_id ?? ''}`.toLowerCase();
-    return matchesStatus && searchText.includes(search.trim().toLowerCase());
+    const editedDate = toLocalDateInputValue(version.updated_at || version.created_at);
+    const matchesFromDate = !fromDate || (editedDate !== '' && editedDate >= fromDate);
+    const matchesToDate = !toDate || (editedDate !== '' && editedDate <= toDate);
+    return searchText.includes(search.trim().toLowerCase()) && matchesFromDate && matchesToDate;
   });
+  const versionCounts = {
+    all: matchingVersions.length,
+    draft: matchingVersions.filter((version) => version.status === 'draft').length,
+    deployed: matchingVersions.filter((version) => version.status === 'deployed').length,
+    archived: matchingVersions.filter((version) => version.status === 'archived').length,
+  };
+  const filteredVersions = matchingVersions.filter((version) => activeFilter === 'all' || version.status === activeFilter);
   const lastDeployed = lastDeployedAt ? formatLogDate(lastDeployedAt) : 'Never';
 
   return (
@@ -367,7 +385,7 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
               className="flex h-10 items-center gap-2 rounded-lg bg-primary px-5 font-label-lg text-label-lg text-on-primary shadow-md transition-all hover:bg-primary-container"
             >
               <span className="material-symbols-outlined text-[20px]">edit</span>
-              Edit Chatbot Info
+              Add Chatbot Info
             </button>
           </header>
 
@@ -413,16 +431,49 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
                 </button>
               ))}
             </div>
-            <div className="relative w-full md:w-72">
-              <span className="material-symbols-outlined absolute left-2.5 top-2.5 text-[18px] text-secondary">search</span>
-              <input
-                className="h-9 w-full rounded-lg bg-surface-container-low pl-9 pr-3 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:bg-surface-container focus:outline-none"
-                placeholder="Search versions..."
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                aria-label="Search chatbot versions"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full md:w-56">
+                <span className="material-symbols-outlined absolute left-2.5 top-2.5 text-[18px] text-secondary">search</span>
+                <input
+                  className="h-9 w-full rounded-lg bg-surface-container-low pl-9 pr-3 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:bg-surface-container focus:outline-none"
+                  placeholder="Search versions..."
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  aria-label="Search chatbot versions"
+                />
+              </div>
+              <label className="flex items-center gap-1.5 font-label-sm text-label-sm text-secondary">
+                From
+                <input
+                  className="h-9 rounded-lg bg-surface-container-low px-2 font-body-sm text-body-sm text-on-surface focus:bg-surface-container focus:outline-none"
+                  type="date"
+                  value={fromDate}
+                  onChange={(event) => setFromDate(event.target.value)}
+                  aria-label="Last edited from date"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 font-label-sm text-label-sm text-secondary">
+                To
+                <input
+                  className="h-9 rounded-lg bg-surface-container-low px-2 font-body-sm text-body-sm text-on-surface focus:bg-surface-container focus:outline-none"
+                  type="date"
+                  value={toDate}
+                  onChange={(event) => setToDate(event.target.value)}
+                  aria-label="Last edited to date"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setFromDate('');
+                  setToDate('');
+                }}
+                className="h-9 rounded-lg px-3 font-label-sm text-label-sm font-semibold text-secondary hover:bg-surface-container"
+              >
+                Clear
+              </button>
             </div>
           </section>
 
@@ -474,26 +525,32 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
                           <div className="flex justify-end gap-1 whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={() => loadVersionIntoEditor(version)}
-                              className="rounded-lg px-2 py-1.5 font-label-sm text-label-sm font-semibold text-primary hover:bg-primary-fixed"
+                              onClick={() => setViewingVersion(version)}
+                              title={`View ${version.title}`}
+                              aria-label={`View ${version.title}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-secondary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                             >
-                              Edit
+                              <Eye className="h-5 w-5" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => loadVersionIntoEditor(version, true)}
-                              className="rounded-lg px-2 py-1.5 font-label-sm text-label-sm font-semibold text-on-surface hover:bg-surface-container"
+                              onClick={() => loadVersionIntoEditor(version)}
+                              title={`Edit ${version.title}`}
+                              aria-label={`Edit ${version.title}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-secondary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                             >
-                              Restore
+                              <Pencil className="h-5 w-5" aria-hidden="true" />
                             </button>
                             {version.status === 'draft' && (
                               <button
                                 type="button"
                                 onClick={() => deployVersion(version)}
                                 disabled={deployingVersionId === version.id}
-                                className="rounded-lg px-2 py-1.5 font-label-sm text-label-sm font-semibold text-tertiary hover:bg-tertiary-fixed disabled:opacity-60"
+                                title={`Deploy ${version.title}`}
+                                aria-label={`Deploy ${version.title}`}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-secondary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                               >
-                                {deployingVersionId === version.id ? 'Deploying...' : 'Deploy'}
+                                <Rocket className="h-5 w-5" aria-hidden="true" />
                               </button>
                             )}
                             <button
@@ -501,9 +558,10 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
                               onClick={() => deleteVersion(version)}
                               disabled={isCurrentDeployment}
                               title={isCurrentDeployment ? 'The currently deployed version cannot be deleted.' : 'Delete version'}
-                              className="rounded-lg px-2 py-1.5 font-label-sm text-label-sm font-semibold text-error hover:bg-error-container disabled:cursor-not-allowed disabled:opacity-40"
+                              aria-label={`Delete ${version.title}${isCurrentDeployment ? ' (currently deployed; unavailable)' : ''}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-error hover:bg-error-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-40"
                             >
-                              Delete
+                              <Trash2 className="h-5 w-5" aria-hidden="true" />
                             </button>
                           </div>
                         </td>
@@ -523,6 +581,70 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
               </table>
             </div>
           </section>
+
+          {viewingVersion && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-on-surface/60 p-4" role="presentation">
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="chatbot-version-preview-title"
+                className="my-auto max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-surface-container-lowest p-space-lg shadow-xl"
+              >
+                <div className="mb-space-lg flex items-start justify-between gap-space-md">
+                  <div>
+                    <p className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">Read-only version</p>
+                    <h2 id="chatbot-version-preview-title" className="mt-1 font-headline-md text-headline-md font-bold text-on-surface">{viewingVersion.title || 'Untitled version'}</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setViewingVersion(null)}
+                    title="Close version preview"
+                    aria-label="Close version preview"
+                    className="rounded-lg p-2 text-secondary hover:bg-surface-container"
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </div>
+                <dl className="mb-space-lg grid grid-cols-1 gap-space-md sm:grid-cols-2">
+                  <div>
+                    <dt className="font-label-sm text-label-sm text-secondary">Category</dt>
+                    <dd className="font-body-md text-body-md text-on-surface">{viewingVersion.category}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-label-sm text-label-sm text-secondary">Target audience</dt>
+                    <dd className="font-body-md text-body-md text-on-surface">{viewingVersion.target_audience}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-label-sm text-label-sm text-secondary">Keywords</dt>
+                    <dd className="font-body-md text-body-md text-on-surface">{viewingVersion.keywords || 'None'}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-label-sm text-label-sm text-secondary">Last edited</dt>
+                    <dd className="font-body-md text-body-md text-on-surface">{formatLogDate(viewingVersion.updated_at || viewingVersion.created_at)}</dd>
+                  </div>
+                </dl>
+                <section className="mb-space-lg">
+                  <h3 className="mb-2 font-label-lg text-label-lg font-semibold text-on-surface">Information content</h3>
+                  <p className="whitespace-pre-wrap rounded-lg bg-surface-container-low p-space-md font-body-md text-body-md text-on-surface">{viewingVersion.content}</p>
+                </section>
+                <section>
+                  <h3 className="mb-2 font-label-lg text-label-lg font-semibold text-on-surface">Frequently asked questions</h3>
+                  {viewingVersion.faqs?.length ? (
+                    <dl className="space-y-space-sm">
+                      {viewingVersion.faqs.map((faq, index) => (
+                        <div key={`${viewingVersion.id}-faq-${index}`} className="rounded-lg bg-surface-container-low p-space-md">
+                          <dt className="font-label-md text-label-md font-semibold text-on-surface">{faq.question}</dt>
+                          <dd className="mt-1 whitespace-pre-wrap font-body-sm text-body-sm text-secondary">{faq.answer}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (
+                    <p className="font-body-sm text-body-sm text-secondary">No FAQs saved for this version.</p>
+                  )}
+                </section>
+              </section>
+            </div>
+          )}
 
           <section className="mt-space-md rounded-xl bg-surface-container-lowest p-space-lg shadow-sm">
             <div className="mb-space-md">

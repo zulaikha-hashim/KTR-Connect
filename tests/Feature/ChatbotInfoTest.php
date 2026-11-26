@@ -30,6 +30,26 @@ class ChatbotInfoTest extends TestCase
         ]);
     }
 
+    public function test_admin_chatbot_navigation_state_uses_the_modal_query(): void
+    {
+        ChatbotInfo::create([
+            'title' => 'Chatbot information',
+            'content' => 'Chatbot response.',
+        ]);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin')
+                ->where('showChatbot', false));
+
+        $this->get('/admin?modal=chatbot')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin')
+                ->where('showChatbot', true));
+    }
+
     public function test_existing_chatbot_content_is_copied_to_the_first_deployed_version_without_being_changed(): void
     {
         $faqs = [['question' => 'Where can I register?', 'answer' => 'Use the KTR Portal.']];
