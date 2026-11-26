@@ -5,6 +5,9 @@ use App\Http\Controllers\ChatbotInfoController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
 use App\Http\Controllers\Admin\Hostel\HostelActivityHistoryController;
+use App\Http\Controllers\Admin\Hostel\MockStudentSimulationController;
+use App\Http\Controllers\Admin\Hostel\MockStudentAllocationController;
+
 use App\Http\Controllers\PicDirectoryController;
 use App\Models\ActivityApplication;
 use App\Models\ChatbotInfo;
@@ -251,3 +254,25 @@ Route::prefix('admin/master-data/merit')->name('admin.master-data.merit.')->grou
         [\App\Http\Controllers\Admin\MeritTypeController::class, 'destroy']
     )->name('destroy');
 });
+
+//SIMULATION ROUTES
+
+Route::get(
+    '/admin/hostel/simulation/students',
+    [MockStudentSimulationController::class, 'index']
+)->name('admin.hostel.simulation.students.index');
+
+Route::post(
+    '/admin/hostel/simulation/students/import',
+    [MockStudentSimulationController::class, 'importStudents']
+)->name('admin.hostel.simulation.students.import');
+
+Route::get(
+    '/admin/hostel/simulation/allocations',
+    [MockStudentAllocationController::class, 'index']
+)->name('admin.hostel.simulation.allocations.index');
+
+Route::post(
+    '/admin/hostel/simulation/allocations',
+    [MockStudentAllocationController::class, 'store']
+)->name('admin.hostel.simulation.allocations.store');
