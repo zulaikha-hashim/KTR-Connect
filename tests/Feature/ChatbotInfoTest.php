@@ -50,6 +50,66 @@ class ChatbotInfoTest extends TestCase
                 ->where('showChatbot', true));
     }
 
+    public function test_admin_selects_a_chatbot_entry_and_only_its_versions(): void
+    {
+        $firstChatbot = ChatbotInfo::create([
+            'title' => 'Registration topic',
+            'content' => 'Registration content.',
+        ]);
+        $secondChatbot = ChatbotInfo::create([
+            'title' => 'Merit topic',
+            'content' => 'Merit content.',
+            'category' => 'Merit',
+        ]);
+        $firstVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $firstChatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Registration version',
+            'content' => 'Registration content.',
+            'status' => 'draft',
+        ]);
+        $secondVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $secondChatbot->id,
+            'category' => 'Merit',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Merit version',
+            'content' => 'Merit content.',
+            'status' => 'draft',
+        ]);
+
+        $this->get(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $secondChatbot->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('chatbot.id', $secondChatbot->id)
+                ->has('chatbotEntries', 2)
+                ->has('chatbotVersions', 1)
+                ->where('chatbotVersions.0.id', $secondVersion->id));
+
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $firstVersion->id,
+            'chatbot_info_id' => $firstChatbot->id,
+        ]);
+    }
+
+    public function test_new_chatbot_entry_gets_a_distinct_content_id(): void
+    {
+        ChatbotInfo::create([
+            'content_id' => 'INFO-KTR-001',
+            'title' => 'Registration topic',
+            'content' => 'Registration content.',
+        ]);
+
+        $this->post('/chatbot-info')
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => 2]));
+
+        $this->assertDatabaseHas('chatbot_infos', [
+            'id' => 2,
+            'content_id' => 'INFO-KTR-002',
+            'status' => 'draft',
+        ]);
+    }
+
     public function test_existing_chatbot_content_is_copied_to_the_first_deployed_version_without_being_changed(): void
     {
         $faqs = [['question' => 'Where can I register?', 'answer' => 'Use the KTR Portal.']];
@@ -91,7 +151,7 @@ class ChatbotInfoTest extends TestCase
                 'keywords' => 'registration, rooms',
                 'content' => 'Updated chatbot content',
             ])
-            ->assertRedirect(route('admin', ['modal' => 'chatbot']))
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]))
             ->assertSessionHas('success', 'Draft saved successfully.');
 
         $this->assertDatabaseHas('chatbot_infos', [
@@ -133,7 +193,7 @@ class ChatbotInfoTest extends TestCase
         ]);
 
         $this->post("/chatbot-info/{$chatbot->id}/deploy")
-            ->assertRedirect(route('admin', ['modal' => 'chatbot']))
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]))
             ->assertSessionHas('success', 'Chatbot deployed successfully.');
 
         $this->assertDatabaseHas('chatbot_infos', [
@@ -188,7 +248,7 @@ class ChatbotInfoTest extends TestCase
         ]);
 
         $this->post("/chatbot-info/{$chatbot->id}/versions/{$draftVersion->id}/deploy")
-            ->assertRedirect(route('admin', ['modal' => 'chatbot']))
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]))
             ->assertSessionHas('success', 'Chatbot deployed successfully.');
 
         $this->assertDatabaseHas('chatbot_info_versions', [
@@ -233,7 +293,7 @@ class ChatbotInfoTest extends TestCase
         ]);
 
         $this->post("/chatbot-info/{$chatbot->id}/deploy")
-            ->assertRedirect(route('admin', ['modal' => 'chatbot']));
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]));
 
         $this->assertDatabaseHas('chatbot_info_versions', [
             'id' => $draftVersion->id,
@@ -311,7 +371,7 @@ class ChatbotInfoTest extends TestCase
             'content' => 'Current registration instructions.',
             'faqs' => $faqs,
             'status' => 'draft',
-        ])->assertRedirect(route('admin', ['modal' => 'chatbot']));
+        ])->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]));
 
         $this->assertSame($faqs, $chatbot->fresh()->faqs);
         $this->assertDatabaseHas('chatbot_infos', [
@@ -365,6 +425,7 @@ class ChatbotInfoTest extends TestCase
             ->assertStatus(409);
 
         $this->assertDatabaseHas('chatbot_info_versions', ['id' => $version->id]);
+        $this->assertNull(ChatbotInfoVersion::withTrashed()->findOrFail($version->id)->deleted_at);
     }
 
     public function test_historical_version_can_be_deleted(): void
@@ -384,9 +445,132 @@ class ChatbotInfoTest extends TestCase
         ]);
 
         $this->delete("/chatbot-info/{$chatbot->id}/versions/{$version->id}")
-            ->assertRedirect(route('admin', ['modal' => 'chatbot']));
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]));
+
+        $this->assertNotNull(ChatbotInfoVersion::withTrashed()->findOrFail($version->id)->deleted_at);
+        $this->assertDatabaseHas('chatbot_info_logs', [
+            'chatbot_info_id' => $chatbot->id,
+            'action' => 'Version deleted',
+        ]);
+
+        $this->get(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('chatbotVersions', 0)
+                ->where('recentlyDeletedCount', 1)
+                ->has('recentlyDeletedVersions', 1));
+    }
+
+    public function test_restoring_a_deleted_version_makes_it_a_draft_without_changing_the_live_version(): void
+    {
+        $chatbot = ChatbotInfo::create([
+            'title' => 'Current chatbot',
+            'content' => 'Live chatbot content.',
+            'status' => 'deployed',
+        ]);
+        $currentVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Current chatbot',
+            'content' => 'Live chatbot content.',
+            'status' => 'deployed',
+            'is_current' => true,
+        ]);
+        $deletedVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Merit',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Deleted chatbot draft',
+            'content' => 'Restored draft content.',
+            'status' => 'archived',
+            'is_current' => false,
+        ]);
+        $deletedVersion->delete();
+
+        $this->post("/chatbot-info/{$chatbot->id}/versions/{$deletedVersion->id}/restore")
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]));
+
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $deletedVersion->id,
+            'deleted_at' => null,
+            'status' => 'draft',
+            'is_current' => false,
+        ]);
+        $this->assertDatabaseHas('chatbot_info_versions', [
+            'id' => $currentVersion->id,
+            'status' => 'deployed',
+            'is_current' => true,
+        ]);
+        $this->assertSame('draft', $chatbot->fresh()->status);
+        $this->assertDatabaseHas('chatbot_info_logs', [
+            'chatbot_info_id' => $chatbot->id,
+            'action' => 'Version restored',
+            'status' => 'draft',
+        ]);
+    }
+
+    public function test_deleted_version_can_be_permanently_deleted_with_a_log_entry(): void
+    {
+        $chatbot = ChatbotInfo::create([
+            'title' => 'Chatbot',
+            'content' => 'Content.',
+        ]);
+        $version = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Deleted version',
+            'content' => 'Old content.',
+            'status' => 'draft',
+        ]);
+        $version->delete();
+
+        $this->delete("/chatbot-info/{$chatbot->id}/versions/{$version->id}/permanently")
+            ->assertRedirect(route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id]));
 
         $this->assertDatabaseMissing('chatbot_info_versions', ['id' => $version->id]);
+        $this->assertDatabaseHas('chatbot_info_logs', [
+            'chatbot_info_id' => $chatbot->id,
+            'action' => 'Permanently deleted',
+        ]);
+    }
+
+    public function test_purge_command_only_removes_deleted_versions_older_than_thirty_days(): void
+    {
+        $chatbot = ChatbotInfo::create([
+            'title' => 'Chatbot',
+            'content' => 'Content.',
+        ]);
+        $expiredVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Expired version',
+            'content' => 'Expired content.',
+            'status' => 'draft',
+        ]);
+        $recentVersion = ChatbotInfoVersion::create([
+            'chatbot_info_id' => $chatbot->id,
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Recent version',
+            'content' => 'Recent content.',
+            'status' => 'draft',
+        ]);
+        $expiredVersion->delete();
+        $recentVersion->delete();
+        $expiredVersion->forceFill(['deleted_at' => now()->subDays(31)])->save();
+
+        $this->artisan('chatbot:purge-deleted')
+            ->expectsOutput('Permanently deleted 1 expired chatbot versions.')
+            ->assertSuccessful();
+
+        $this->assertDatabaseMissing('chatbot_info_versions', ['id' => $expiredVersion->id]);
+        $this->assertDatabaseHas('chatbot_info_versions', ['id' => $recentVersion->id]);
+        $this->assertDatabaseHas('chatbot_info_logs', [
+            'chatbot_info_id' => $chatbot->id,
+            'action' => 'Permanently deleted',
+        ]);
     }
 
     public function test_chatbot_faq_questions_and_answers_are_required(): void

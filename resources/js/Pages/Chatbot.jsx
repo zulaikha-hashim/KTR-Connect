@@ -30,13 +30,28 @@ function toLocalDateInputValue(value) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [], lastDeployedAt = null, successMessage = null }) {
+function daysUntilPurge(deletedAt) {
+  const retentionEndsAt = new Date(deletedAt).getTime() + 30 * 24 * 60 * 60 * 1000;
+  return Math.max(0, Math.ceil((retentionEndsAt - Date.now()) / (24 * 60 * 60 * 1000)));
+}
+
+export default function Chatbot({
+  chatbot,
+  chatbotLogs = [],
+  chatbotVersions = [],
+  chatbotEntries = [],
+  recentlyDeletedVersions = [],
+  recentlyDeletedCount = 0,
+  lastDeployedAt = null,
+  successMessage = null,
+}) {
   const [view, setView] = useState('list');
   const [activeFilter, setActiveFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [viewingVersion, setViewingVersion] = useState(null);
+  const [isCreatingChatbot, setIsCreatingChatbot] = useState(false);
   const [editorVersion, setEditorVersion] = useState(null);
   const [isRestoringVersion, setIsRestoringVersion] = useState(false);
   const [deployingVersionId, setDeployingVersionId] = useState(null);
@@ -97,6 +112,30 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
     setView('editor');
   };
 
+  const addChatbotInfo = () => {
+    setIsCreatingChatbot(true);
+    router.post('/chatbot-info', {}, {
+      preserveScroll: true,
+      onSuccess: (page) => {
+        const newChatbot = page.props.chatbot;
+        form.setData({
+          category: newChatbot.category,
+          target_audience: newChatbot.target_audience,
+          title: newChatbot.title,
+          keywords: newChatbot.keywords ?? '',
+          content: newChatbot.content,
+          faqs: newChatbot.faqs?.length ? newChatbot.faqs : defaultFaqs,
+        });
+        form.defaults();
+        setEditorVersion(null);
+        setIsRestoringVersion(false);
+        setLastSavedAt(null);
+        setView('editor');
+      },
+      onFinish: () => setIsCreatingChatbot(false),
+    });
+  };
+
   const loadVersionIntoEditor = (version, restore = false) => {
     setEditorVersion(version);
     setIsRestoringVersion(restore);
@@ -149,11 +188,37 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
       return;
     }
 
-    if (window.confirm(`Delete version "${version.title}"? This cannot be undone.`)) {
+    if (window.confirm('Move to Recently Deleted? You can restore it within 30 days.')) {
       router.delete(`/chatbot-info/${chatbot.id}/versions/${version.id}`, {
         preserveScroll: true,
       });
     }
+  };
+
+  const restoreDeletedVersion = (version) => {
+    router.post(`/chatbot-info/${version.chatbot_info_id}/versions/${version.id}/restore`, {}, {
+      preserveScroll: true,
+    });
+  };
+
+  const permanentlyDeleteVersion = (version) => {
+    if (!window.confirm(`Permanently delete "${version.title}"? This cannot be undone.`)) {
+      return;
+    }
+
+    router.delete(`/chatbot-info/${version.chatbot_info_id}/versions/${version.id}/permanently`, {
+      preserveScroll: true,
+    });
+  };
+
+  const selectChatbotEntry = (event) => {
+    router.get('/admin', {
+      modal: 'chatbot',
+      chatbot_id: event.target.value,
+    }, {
+      preserveScroll: true,
+      preserveState: false,
+    });
   };
 
   const deployVersion = (version) => {
@@ -244,6 +309,8 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
                 <option>Registration Guidelines</option>
                 <option>Registration Period</option>
                 <option>General Assistance</option>
+                <option>Merit</option>
+                <option>Activities</option>
               </select>
               <FieldError message={form.errors.category} />
             </div>
@@ -367,6 +434,75 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
             </div>
           </div>
         </>
+      ) : view === 'recentlyDeleted' ? (
+        <>
+          <header className="mb-space-xl flex flex-col justify-between gap-space-lg sm:flex-row sm:items-end">
+            <div>
+              <button type="button" onClick={() => setView('list')} className="mb-space-md inline-flex items-center gap-1 font-label-md text-label-md font-semibold text-primary hover:underline">
+                <span aria-hidden="true">←</span> Back to chatbot versions
+              </button>
+              <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Recently Deleted</h1>
+              <p className="mt-1 font-body-md text-body-md text-secondary">Deleted versions are retained for 30 days before permanent removal.</p>
+            </div>
+            <span className="rounded-full bg-surface-container px-3 py-1 font-label-md text-label-md font-semibold text-secondary">
+              {recentlyDeletedCount} deleted
+            </span>
+          </header>
+
+          <section className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="bg-surface-container-low font-label-sm text-label-sm uppercase tracking-wider text-secondary">
+                  <tr>
+                    <th className="px-space-lg py-3">Title</th>
+                    <th className="px-space-md py-3">Topic</th>
+                    <th className="px-space-md py-3">Date deleted</th>
+                    <th className="px-space-md py-3">Retention</th>
+                    <th className="px-space-lg py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-container text-body-md">
+                  {recentlyDeletedVersions.map((version) => (
+                    <tr key={version.id}>
+                      <td className="px-space-lg py-4">
+                        <div className="font-label-lg text-label-lg text-on-surface">{version.title || 'Untitled version'}</div>
+                        <div className="font-body-sm text-body-sm text-secondary">{version.chatbot_info?.content_id}</div>
+                      </td>
+                      <td className="px-space-md py-4 font-body-sm text-body-sm text-on-surface">{version.chatbot_info?.category || version.category}</td>
+                      <td className="px-space-md py-4 font-body-sm text-body-sm text-secondary">{formatLogDate(version.deleted_at)}</td>
+                      <td className="px-space-md py-4 font-body-sm text-body-sm text-secondary">{daysUntilPurge(version.deleted_at)} days left</td>
+                      <td className="px-space-lg py-4">
+                        <div className="flex justify-end gap-2 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => restoreDeletedVersion(version)}
+                            className="rounded-lg bg-surface-container-high px-3 py-2 font-label-sm text-label-sm font-semibold text-on-surface hover:bg-surface-variant"
+                          >
+                            Restore
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => permanentlyDeleteVersion(version)}
+                            className="rounded-lg px-3 py-2 font-label-sm text-label-sm font-semibold text-error hover:bg-error-container"
+                          >
+                            Delete Permanently
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {recentlyDeletedVersions.length === 0 && (
+                    <tr>
+                      <td className="px-space-lg py-12 text-center font-body-md text-body-md text-secondary" colSpan="5">
+                        There are no recently deleted chatbot versions.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
       ) : (
         <>
           <header className="mb-space-xl flex flex-col justify-between gap-space-lg lg:flex-row lg:items-end">
@@ -379,14 +515,36 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
               <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Update Chatbot Information</h1>
               <p className="mt-1 font-body-md text-body-md text-secondary">Manage saved chatbot versions and deployments.</p>
             </div>
-            <button
-              type="button"
-              onClick={openCurrentEditor}
-              className="flex h-10 items-center gap-2 rounded-lg bg-primary px-5 font-label-lg text-label-lg text-on-primary shadow-md transition-all hover:bg-primary-container"
-            >
-              <span className="material-symbols-outlined text-[20px]">edit</span>
-              Add Chatbot Info
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="sr-only" htmlFor="chatbot-entry">Chatbot topic</label>
+              <select
+                id="chatbot-entry"
+                value={chatbot?.id ?? ''}
+                onChange={selectChatbotEntry}
+                className="h-10 max-w-full rounded-lg bg-surface-container-low px-3 font-label-sm text-label-sm text-on-surface"
+              >
+                {chatbotEntries.map((entry) => (
+                  <option key={entry.id} value={entry.id}>{entry.category} · {entry.title}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={addChatbotInfo}
+                disabled={isCreatingChatbot}
+                className="flex h-10 items-center gap-2 rounded-lg bg-primary px-5 font-label-lg text-label-lg text-on-primary shadow-md transition-all hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[20px]">add</span>
+                {isCreatingChatbot ? 'Adding...' : 'Add Chatbot Info'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('recentlyDeleted')}
+                className="flex h-10 items-center gap-2 rounded-lg bg-surface-container-high px-4 font-label-md text-label-md font-semibold text-on-surface hover:bg-surface-variant"
+              >
+                Recently Deleted
+                <span className="rounded-full bg-surface-container px-2 py-0.5 font-code text-code text-secondary">{recentlyDeletedCount}</span>
+              </button>
+            </div>
           </header>
 
           <div className="mb-space-xl grid w-full grid-cols-1 gap-space-md sm:grid-cols-2 lg:grid-cols-4">
@@ -659,7 +817,7 @@ export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [
                     <div className="min-w-0 flex-1">
                       <p className="font-label-md text-label-md font-semibold text-on-surface">{entry.action}</p>
                       <p className="mt-0.5 font-body-sm text-body-sm text-secondary">
-                        {entry.admin_id || 'Unknown admin'} · {entry.status === 'draft' ? 'Draft' : 'Deployed'}
+                        {entry.admin_id || 'Unknown admin'} · {entry.status === 'draft' ? 'Draft' : entry.status === 'deployed' ? 'Deployed' : 'Archived'}
                       </p>
                       <time className="mt-1 block font-body-sm text-body-sm text-secondary">{formatLogDate(entry.created_at)}</time>
                     </div>

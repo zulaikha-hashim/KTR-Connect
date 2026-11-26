@@ -11,6 +11,39 @@ use Illuminate\Validation\Rule;
 
 class ChatbotInfoController extends Controller
 {
+    public function store()
+    {
+        $chatbot = DB::transaction(function () {
+            $chatbot = ChatbotInfo::create([
+                'content_id' => 'INFO-KTR-NEW',
+                'category' => 'Registration Guidelines',
+                'target_audience' => 'All Undergraduate Residents',
+                'title' => 'New chatbot information',
+                'keywords' => null,
+                'content' => '',
+                'faqs' => [],
+                'admin_id' => 'En. Razak',
+                'status' => 'draft',
+            ]);
+
+            $nextContentId = $chatbot->id;
+            do {
+                $contentId = 'INFO-KTR-'.str_pad((string) $nextContentId++, 3, '0', STR_PAD_LEFT);
+            } while (ChatbotInfo::query()
+                ->where('content_id', $contentId)
+                ->where('id', '!=', $chatbot->id)
+                ->exists());
+
+            $chatbot->update(['content_id' => $contentId]);
+
+            return $chatbot;
+        });
+
+        return redirect()
+            ->route('admin', ['modal' => 'chatbot', 'chatbot_id' => $chatbot->id])
+            ->with('success', 'Chatbot information created. Add details and save it as a draft.');
+    }
+
     public function update(Request $request, $id)
     {
         $validated = $request->validate([
@@ -49,7 +82,7 @@ class ChatbotInfoController extends Controller
             ]);
         });
 
-        return redirect()->route('admin', ['modal' => 'chatbot'])->with('success', 'Draft saved successfully.');
+        return redirect()->route('admin', ['modal' => 'chatbot', 'chatbot_id' => $id])->with('success', 'Draft saved successfully.');
     }
 
     public function deploy($id)
@@ -91,7 +124,7 @@ class ChatbotInfoController extends Controller
             ]);
         });
 
-        return redirect()->route('admin', ['modal' => 'chatbot'])->with('success', 'Chatbot deployed successfully.');
+        return redirect()->route('admin', ['modal' => 'chatbot', 'chatbot_id' => $id])->with('success', 'Chatbot deployed successfully.');
     }
 
     public function deployVersion($id, $versionId)
@@ -129,7 +162,7 @@ class ChatbotInfoController extends Controller
             ]);
         });
 
-        return redirect()->route('admin', ['modal' => 'chatbot'])->with('success', 'Chatbot deployed successfully.');
+        return redirect()->route('admin', ['modal' => 'chatbot', 'chatbot_id' => $id])->with('success', 'Chatbot deployed successfully.');
     }
 
     public function destroyVersion($id, $versionId)
@@ -147,10 +180,84 @@ class ChatbotInfoController extends Controller
                 'The currently deployed chatbot version cannot be deleted.',
             );
 
+            ChatbotInfoLog::create([
+                'chatbot_info_id' => $chatbot->id,
+                'action' => 'Version deleted',
+                'status' => $version->status,
+                'admin_id' => 'En. Razak',
+            ]);
+
             $version->delete();
         });
 
-        return redirect()->route('admin', ['modal' => 'chatbot'])->with('success', 'Version deleted.');
+        return redirect()->route('admin', ['modal' => 'chatbot', 'chatbot_id' => $id])->with('success', 'Version moved to Recently Deleted.');
+    }
+
+    public function restoreVersion($id, $versionId)
+    {
+        DB::transaction(function () use ($id, $versionId) {
+            $chatbot = ChatbotInfo::whereKey($id)->lockForUpdate()->firstOrFail();
+            $version = ChatbotInfoVersion::withTrashed()
+                ->where('chatbot_info_id', $chatbot->id)
+                ->lockForUpdate()
+                ->findOrFail($versionId);
+
+            abort_unless($version->trashed(), 409, 'Only deleted chatbot versions can be restored.');
+
+            $version->restore();
+            $version->update([
+                'status' => 'draft',
+                'is_current' => false,
+            ]);
+            $chatbot->update([
+                'category' => $version->category,
+                'target_audience' => $version->target_audience,
+                'title' => $version->title,
+                'keywords' => $version->keywords,
+                'content' => $version->content,
+                'faqs' => $version->faqs ?? [],
+                'admin_id' => $version->admin_id ?? $chatbot->admin_id,
+                'status' => 'draft',
+            ]);
+
+            ChatbotInfoLog::create([
+                'chatbot_info_id' => $chatbot->id,
+                'action' => 'Version restored',
+                'status' => 'draft',
+                'admin_id' => $version->admin_id ?? 'En. Razak',
+            ]);
+        });
+
+        return redirect()->route('admin', ['modal' => 'chatbot', 'chatbot_id' => $id])->with('success', 'Version restored as a draft.');
+    }
+
+    public function permanentlyDeleteVersion($id, $versionId)
+    {
+        DB::transaction(function () use ($id, $versionId) {
+            $chatbot = ChatbotInfo::whereKey($id)->lockForUpdate()->firstOrFail();
+            $version = ChatbotInfoVersion::withTrashed()
+                ->where('chatbot_info_id', $chatbot->id)
+                ->lockForUpdate()
+                ->findOrFail($versionId);
+
+            abort_unless($version->trashed(), 409, 'Only deleted chatbot versions can be permanently deleted.');
+            abort_if(
+                $version->status === 'deployed' && $version->is_current,
+                409,
+                'The currently deployed chatbot version cannot be deleted.',
+            );
+
+            ChatbotInfoLog::create([
+                'chatbot_info_id' => $chatbot->id,
+                'action' => 'Permanently deleted',
+                'status' => $version->status,
+                'admin_id' => 'En. Razak',
+            ]);
+
+            $version->forceDelete();
+        });
+
+        return redirect()->route('admin', ['modal' => 'chatbot', 'chatbot_id' => $id])->with('success', 'Version permanently deleted.');
     }
 
     private function createVersion(ChatbotInfo $chatbot, string $status, bool $isCurrent = false): void

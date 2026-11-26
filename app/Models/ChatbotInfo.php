@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ChatbotInfo extends Model
 {
@@ -26,5 +27,15 @@ class ChatbotInfo extends Model
         return [
             'faqs' => 'array',
         ];
+    }
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(ChatbotInfoVersion::class);
+    }
+
+    public function logs(): HasMany
+    {
+        return $this->hasMany(ChatbotInfoLog::class);
     }
 }
