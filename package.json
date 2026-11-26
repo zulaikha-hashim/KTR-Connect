@@ -3,6 +3,7 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
+        "test:date-filter": "node --test tests/js/chatbotDateRange.test.js",
         "dev": "vite"
     },
     "devDependencies": {

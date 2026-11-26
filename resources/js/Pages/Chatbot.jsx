@@ -1,6 +1,16 @@
 import { router, useForm } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
-import { Eye, Pencil, Rocket, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Eye, Filter, Pencil, Rocket, Trash2 } from 'lucide-react';
+import {
+  buildCalendarDays,
+  countChatbotVersions,
+  filterChatbotVersions,
+  formatDateKey,
+  formatDateRangeLabel,
+  isFutureDate,
+  selectRangeDate,
+  toLocalDateKey,
+} from './chatbotDateRange';
 
 const defaultContent = "1. Check Registration Period: Ensure your cohort's window is active in the KTR Portal.\n2. Browse Available Blocks: Review room configurations for Block TR01 - TR06.\n3. Review Eligibility & Merit Cutoff: Verify minimum collegiate merit requirement (≥ 65 merit points).\n4. Select Desired Room & Bed: Choose your vacant bed slot (Bed A or Bed B).\n5. Confirm & Submit Reservation: Finalize acknowledgment of UTM Residential Regulations.\n6. Need Assistance? Contact your assigned Felo Penasihat Blok or visit the KTR Administration Office.";
 
@@ -19,17 +29,6 @@ function formatLogDate(value) {
   return value ? new Date(value).toLocaleString() : 'Date unavailable';
 }
 
-function toLocalDateInputValue(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
 function daysUntilPurge(deletedAt) {
   const retentionEndsAt = new Date(deletedAt).getTime() + 30 * 24 * 60 * 60 * 1000;
   return Math.max(0, Math.ceil((retentionEndsAt - Date.now()) / (24 * 60 * 60 * 1000)));
@@ -42,14 +41,18 @@ export default function Chatbot({
   chatbotEntries = [],
   recentlyDeletedVersions = [],
   recentlyDeletedCount = 0,
-  lastDeployedAt = null,
   successMessage = null,
 }) {
   const [view, setView] = useState('list');
   const [activeFilter, setActiveFilter] = useState('all');
   const [search, setSearch] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [dateRange, setDateRange] = useState(null);
+  const [pendingRangeStart, setPendingRangeStart] = useState(null);
+  const [isDatePopoverOpen, setIsDatePopoverOpen] = useState(false);
+  const [visibleMonth, setVisibleMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [viewingVersion, setViewingVersion] = useState(null);
   const [isCreatingChatbot, setIsCreatingChatbot] = useState(false);
   const [editorVersion, setEditorVersion] = useState(null);
@@ -58,6 +61,8 @@ export default function Chatbot({
   const [isDeploying, setIsDeploying] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState(chatbot?.updated_at ?? null);
   const [toastMessage, setToastMessage] = useState(successMessage ?? '');
+  const dateFilterButtonRef = useRef(null);
+  const calendarPopoverRef = useRef(null);
   const form = useForm({
     category: chatbot?.category ?? 'Registration Guidelines',
     target_audience: chatbot?.target_audience ?? 'All Undergraduate Residents',
@@ -81,6 +86,24 @@ export default function Chatbot({
     const timeoutId = window.setTimeout(() => setToastMessage(''), 4000);
     return () => window.clearTimeout(timeoutId);
   }, [toastMessage]);
+
+  useEffect(() => {
+    if (!isDatePopoverOpen) {
+      return undefined;
+    }
+
+    calendarPopoverRef.current?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsDatePopoverOpen(false);
+        setPendingRangeStart(null);
+        dateFilterButtonRef.current?.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDatePopoverOpen]);
 
   const saveChatbot = (event) => {
     event?.preventDefault();
@@ -217,8 +240,40 @@ export default function Chatbot({
       chatbot_id: event.target.value,
     }, {
       preserveScroll: true,
-      preserveState: false,
+      preserveState: true,
     });
+  };
+
+  const toggleDatePopover = () => {
+    if (isDatePopoverOpen) {
+      setIsDatePopoverOpen(false);
+      setPendingRangeStart(null);
+      return;
+    }
+
+    const rangeStart = dateRange?.start;
+    const [year, month] = rangeStart ? rangeStart.split('-').map(Number) : [];
+    const now = new Date();
+    setVisibleMonth(rangeStart ? new Date(year, month - 1, 1) : new Date(now.getFullYear(), now.getMonth(), 1));
+    setPendingRangeStart(null);
+    setIsDatePopoverOpen(true);
+  };
+
+  const chooseCalendarDate = (dateKey) => {
+    const selection = selectRangeDate(pendingRangeStart, dateKey);
+    if (selection.completedRange) {
+      setDateRange(selection.completedRange);
+      setIsDatePopoverOpen(false);
+      dateFilterButtonRef.current?.focus();
+    }
+    setPendingRangeStart(selection.pendingStart);
+  };
+
+  const clearDateRange = () => {
+    setDateRange(null);
+    setPendingRangeStart(null);
+    setIsDatePopoverOpen(false);
+    dateFilterButtonRef.current?.focus();
   };
 
   const deployVersion = (version) => {
@@ -246,21 +301,22 @@ export default function Chatbot({
       : currentEditorStatus === 'unsaved'
         ? 'bg-primary-fixed text-primary'
         : 'bg-amber-100 text-amber-900';
-  const matchingVersions = chatbotVersions.filter((version) => {
-    const searchText = `${version.title} ${version.category} ${version.admin_id ?? ''}`.toLowerCase();
-    const editedDate = toLocalDateInputValue(version.updated_at || version.created_at);
-    const matchesFromDate = !fromDate || (editedDate !== '' && editedDate >= fromDate);
-    const matchesToDate = !toDate || (editedDate !== '' && editedDate <= toDate);
-    return searchText.includes(search.trim().toLowerCase()) && matchesFromDate && matchesToDate;
-  });
-  const versionCounts = {
-    all: matchingVersions.length,
-    draft: matchingVersions.filter((version) => version.status === 'draft').length,
-    deployed: matchingVersions.filter((version) => version.status === 'deployed').length,
-    archived: matchingVersions.filter((version) => version.status === 'archived').length,
-  };
+  const matchingVersions = filterChatbotVersions(chatbotVersions, search, dateRange);
+  const versionCounts = countChatbotVersions(matchingVersions);
   const filteredVersions = matchingVersions.filter((version) => activeFilter === 'all' || version.status === activeFilter);
-  const lastDeployed = lastDeployedAt ? formatLogDate(lastDeployedAt) : 'Never';
+  const lastDeployedVersion = matchingVersions.find((version) => version.status === 'deployed');
+  const lastDeployed = lastDeployedVersion
+    ? formatLogDate(lastDeployedVersion.updated_at || lastDeployedVersion.created_at)
+    : 'Never';
+  const todayKey = toLocalDateKey(new Date());
+  const calendarDays = buildCalendarDays(visibleMonth.getFullYear(), visibleMonth.getMonth());
+  const currentMonth = new Date().getFullYear() * 12 + new Date().getMonth();
+  const displayedMonth = visibleMonth.getFullYear() * 12 + visibleMonth.getMonth();
+  const disableNextMonth = displayedMonth >= currentMonth;
+  const activeRange = pendingRangeStart
+    ? { start: pendingRangeStart, end: pendingRangeStart }
+    : dateRange;
+  const dateFilterLabel = formatDateRangeLabel(dateRange);
 
   return (
     <div className="mx-auto w-full max-w-[1800px] pb-space-xl">
@@ -601,37 +657,108 @@ export default function Chatbot({
                   aria-label="Search chatbot versions"
                 />
               </div>
-              <label className="flex items-center gap-1.5 font-label-sm text-label-sm text-secondary">
-                From
-                <input
-                  className="h-9 rounded-lg bg-surface-container-low px-2 font-body-sm text-body-sm text-on-surface focus:bg-surface-container focus:outline-none"
-                  type="date"
-                  value={fromDate}
-                  onChange={(event) => setFromDate(event.target.value)}
-                  aria-label="Last edited from date"
-                />
-              </label>
-              <label className="flex items-center gap-1.5 font-label-sm text-label-sm text-secondary">
-                To
-                <input
-                  className="h-9 rounded-lg bg-surface-container-low px-2 font-body-sm text-body-sm text-on-surface focus:bg-surface-container focus:outline-none"
-                  type="date"
-                  value={toDate}
-                  onChange={(event) => setToDate(event.target.value)}
-                  aria-label="Last edited to date"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  setFromDate('');
-                  setToDate('');
-                }}
-                className="h-9 rounded-lg px-3 font-label-sm text-label-sm font-semibold text-secondary hover:bg-surface-container"
-              >
-                Clear
-              </button>
+              <div className="relative inline-flex shrink-0">
+                <button
+                  ref={dateFilterButtonRef}
+                  type="button"
+                  onClick={toggleDatePopover}
+                  aria-label={dateFilterLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={isDatePopoverOpen}
+                  aria-controls="chatbot-date-range-popover"
+                  className={`inline-flex h-9 max-w-[calc(100vw-3rem)] items-center gap-2 bg-surface-container-low px-3 font-label-sm text-label-sm font-semibold text-on-surface hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${dateRange ? 'rounded-l-lg' : 'rounded-lg'}`}
+                >
+                  <Filter className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 truncate">{dateFilterLabel}</span>
+                </button>
+                {dateRange && (
+                  <button
+                    type="button"
+                    onClick={clearDateRange}
+                    aria-label="Clear date range"
+                    title="Clear date range"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-r-lg bg-surface-container-low text-secondary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                )}
+                {isDatePopoverOpen && (
+                  <div
+                    id="chatbot-date-range-popover"
+                    ref={calendarPopoverRef}
+                    role="dialog"
+                    aria-label="Filter by last edited date range"
+                    tabIndex={-1}
+                    className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-surface-container bg-surface-container-lowest p-space-md shadow-xl focus:outline-none"
+                  >
+                    <div className="mb-space-sm flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1))}
+                        aria-label="Previous month"
+                        className="rounded-lg p-2 text-secondary hover:bg-surface-container"
+                      >
+                        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <h2 className="font-label-md text-label-md font-semibold text-on-surface">
+                        {new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(visibleMonth)}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1))}
+                        disabled={disableNextMonth}
+                        aria-label="Next month"
+                        className="rounded-lg p-2 text-secondary hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    {pendingRangeStart && (
+                      <p className="mb-space-sm text-center font-body-sm text-secondary">Choose an end date</p>
+                    )}
+                    <div className="mb-1 grid grid-cols-7 text-center font-label-sm text-label-sm text-secondary" aria-hidden="true">
+                      {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
+                        <span key={day} className="py-2">{day}</span>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7 text-center" role="group" aria-label="Calendar dates">
+                      {calendarDays.map((dateKey, index) => {
+                        if (!dateKey) {
+                          return <span key={`empty-${index}`} aria-hidden="true" />;
+                        }
+
+                        const isFuture = isFutureDate(dateKey, todayKey);
+                        const isSelectedStart = dateKey === activeRange?.start;
+                        const isSelectedEnd = dateKey === activeRange?.end;
+                        const isInRange = activeRange?.start
+                          && activeRange?.end
+                          && dateKey >= activeRange.start
+                          && dateKey <= activeRange.end;
+
+                        return (
+                          <button
+                            key={dateKey}
+                            type="button"
+                            onClick={() => chooseCalendarDate(dateKey)}
+                            disabled={isFuture}
+                            aria-label={formatDateKey(dateKey)}
+                            aria-pressed={Boolean(isSelectedStart || isSelectedEnd)}
+                            className={`mx-auto my-0.5 flex h-9 w-9 items-center justify-center rounded-full font-body-sm text-body-sm ${
+                              isSelectedStart || isSelectedEnd
+                                ? 'bg-on-surface text-surface'
+                                : isInRange
+                                  ? 'rounded-none bg-primary-fixed text-on-surface'
+                                  : 'text-on-surface hover:bg-surface-container'
+                            } ${isFuture ? 'cursor-not-allowed text-secondary/40' : ''}`}
+                          >
+                            {Number(dateKey.slice(-2))}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 
