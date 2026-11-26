@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 const defaultContent = "1. Check Registration Period: Ensure your cohort's window is active in the KTR Portal.\n2. Browse Available Blocks: Review room configurations for Block TR01 - TR06.\n3. Review Eligibility & Merit Cutoff: Verify minimum collegiate merit requirement (≥ 65 merit points).\n4. Select Desired Room & Bed: Choose your vacant bed slot (Bed A or Bed B).\n5. Confirm & Submit Reservation: Finalize acknowledgment of UTM Residential Regulations.\n6. Need Assistance? Contact your assigned Felo Penasihat Blok or visit the KTR Administration Office.";
 
@@ -18,8 +18,9 @@ function formatLogDate(value) {
   return value ? new Date(value).toLocaleString() : 'Date unavailable';
 }
 
-export default function Chatbot({ chatbot, chatbotLogs = [], successMessage = null }) {
+export default function Chatbot({ chatbot, chatbotLogs = [], chatbotVersions = [], successMessage = null }) {
   const [isDeploying, setIsDeploying] = useState(false);
+  const editorRef = useRef(null);
   const form = useForm({
     category: chatbot?.category ?? 'Registration Guidelines',
     target_audience: chatbot?.target_audience ?? 'All Undergraduate Residents',
@@ -43,6 +44,30 @@ export default function Chatbot({ chatbot, chatbotLogs = [], successMessage = nu
       preserveScroll: true,
       onFinish: () => setIsDeploying(false),
     });
+  };
+
+  const loadVersionIntoEditor = (version) => {
+    form.setData({
+      category: version.category,
+      target_audience: version.target_audience,
+      title: version.title,
+      keywords: version.keywords ?? '',
+      content: version.content,
+      faqs: version.faqs?.length ? version.faqs : defaultFaqs,
+    });
+    editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const deleteVersion = (version) => {
+    if (version.is_current && version.status === 'deployed') {
+      return;
+    }
+
+    if (window.confirm(`Delete version "${version.title}"? This cannot be undone.`)) {
+      router.delete(`/chatbot-info/${chatbot.id}/versions/${version.id}`, {
+        preserveScroll: true,
+      });
+    }
   };
 
   const fieldClass = 'w-full rounded-lg bg-surface-container-low px-3 py-2 font-body-md text-body-md text-on-surface focus:bg-surface-container focus:outline-none focus:ring-2 focus:ring-primary/20';
@@ -90,7 +115,7 @@ export default function Chatbot({ chatbot, chatbotLogs = [], successMessage = nu
 
       <div className="grid items-start gap-space-md xl:grid-cols-[minmax(0,1.65fr)_minmax(320px,0.75fr)]">
         <section className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
-        <form onSubmit={(event) => saveChatbot(event, 'pending')} className="space-y-space-lg p-space-lg">
+        <form ref={editorRef} onSubmit={(event) => saveChatbot(event, 'pending')} className="space-y-space-lg p-space-lg">
           <section className="space-y-space-md border-b border-surface-container pb-space-lg">
             <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">Response Details</h2>
           <div className="grid grid-cols-1 gap-space-md md:grid-cols-2">
@@ -252,6 +277,107 @@ export default function Chatbot({ chatbot, chatbotLogs = [], successMessage = nu
         </section>
         </aside>
       </div>
+
+      <section className="mt-space-xl flex w-full flex-col overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
+        <div className="grid grid-cols-1 gap-space-md border-b border-surface-container p-space-lg sm:grid-cols-3">
+          {[
+            { label: 'Total Versions', value: chatbotVersions.length, icon: 'history', tone: 'text-primary' },
+            { label: 'Drafts', value: chatbotVersions.filter((version) => version.status === 'draft').length, icon: 'edit_note', tone: 'text-secondary' },
+            { label: 'Deployed', value: chatbotVersions.filter((version) => version.status === 'deployed').length, icon: 'verified', tone: 'text-tertiary' },
+          ].map((metric) => (
+            <div key={metric.label} className="flex items-center justify-between rounded-xl bg-surface-container-lowest p-space-md shadow-sm">
+              <div>
+                <p className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">{metric.label}</p>
+                <span className={`mt-1 block font-headline-lg text-headline-lg font-bold ${metric.tone}`}>{metric.value}</span>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-surface-container">
+                <span className={`material-symbols-outlined text-[24px] ${metric.tone}`}>{metric.icon}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between p-space-lg">
+          <div>
+            <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">Drafts &amp; History</h2>
+            <p className="font-body-sm text-body-sm text-secondary">Saved chatbot versions and deployments.</p>
+          </div>
+          <span className="font-code text-code text-secondary">{chatbotVersions.length} versions</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="bg-surface-container-low font-label-sm text-label-sm uppercase tracking-wider text-secondary">
+              <tr>
+                <th className="px-space-lg py-3">Title</th>
+                <th className="px-space-md py-3">Category</th>
+                <th className="px-space-md py-3">Status</th>
+                <th className="px-space-md py-3">Last edited</th>
+                <th className="px-space-md py-3">Edited by</th>
+                <th className="px-space-lg py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-container text-body-md">
+              {chatbotVersions.map((version) => {
+                const isCurrentDeployment = version.is_current && version.status === 'deployed';
+                const versionStatusClass = version.status === 'deployed'
+                  ? 'bg-tertiary-fixed text-tertiary'
+                  : 'bg-amber-100 text-amber-900';
+
+                return (
+                  <tr key={version.id} className="transition-colors hover:bg-surface-container-low/50">
+                    <td className="px-space-lg py-4">
+                      <div className="font-label-lg text-label-lg text-on-surface">{version.title || 'Untitled version'}</div>
+                    </td>
+                    <td className="px-space-md py-4 font-body-sm text-body-sm text-on-surface">{version.category}</td>
+                    <td className="px-space-md py-4">
+                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-label-sm text-label-sm font-semibold ${versionStatusClass}`}>
+                        <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                        {version.status === 'deployed' ? 'Deployed' : 'Draft'}
+                        {isCurrentDeployment ? ' · Current' : ''}
+                      </span>
+                    </td>
+                    <td className="px-space-md py-4 font-body-sm text-body-sm text-secondary">{formatLogDate(version.updated_at || version.created_at)}</td>
+                    <td className="px-space-md py-4 font-body-sm text-body-sm text-secondary">{version.admin_id || 'Unknown admin'}</td>
+                    <td className="px-space-lg py-4">
+                      <div className="flex justify-end gap-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => loadVersionIntoEditor(version)}
+                          className="rounded-lg px-2.5 py-1.5 font-label-sm text-label-sm font-semibold text-primary hover:bg-primary-fixed"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => loadVersionIntoEditor(version)}
+                          className="rounded-lg px-2.5 py-1.5 font-label-sm text-label-sm font-semibold text-on-surface hover:bg-surface-container"
+                        >
+                          Restore
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteVersion(version)}
+                          disabled={isCurrentDeployment}
+                          title={isCurrentDeployment ? 'The currently deployed version cannot be deleted.' : 'Delete version'}
+                          className="rounded-lg px-2.5 py-1.5 font-label-sm text-label-sm font-semibold text-error hover:bg-error-container disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {chatbotVersions.length === 0 && (
+                <tr>
+                  <td className="px-space-lg py-12 text-center font-body-md text-body-md text-secondary" colSpan="6">
+                    No saved chatbot versions yet. Save a draft to start the history.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

@@ -5,6 +5,7 @@ use App\Http\Controllers\ChatbotInfoController;
 use App\Models\ActivityApplication;
 use App\Models\ChatbotInfo;
 use App\Models\ChatbotInfoLog;
+use App\Models\ChatbotInfoVersion;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -47,6 +48,11 @@ Route::get('/admin', function () {
         ->latest('id')
         ->limit(8)
         ->get();
+    $chatbotVersions = ChatbotInfoVersion::query()
+        ->where('chatbot_info_id', $chatbot->id)
+        ->latest('created_at')
+        ->latest('id')
+        ->get();
 
     $applications = ActivityApplication::query()
         ->whereIn('status', ['pending', 'approved', 'rejected'])
@@ -61,6 +67,7 @@ Route::get('/admin', function () {
         'applications' => $applications,
         'chatbot' => $chatbot,
         'chatbotLogs' => $chatbotLogs,
+        'chatbotVersions' => $chatbotVersions,
         'showChatbot' => request()->query('modal') === 'chatbot',
         'successMessage' => session('success'),
     ]);
@@ -76,6 +83,8 @@ Route::get('/admin/activity-applications/{application}/document', [ActivityAppli
 Route::put('/chatbot-info/{id}', [ChatbotInfoController::class, 'update'])->name('chatbot.update');
 Route::post('/chatbot-info/{id}/deploy', [ChatbotInfoController::class, 'deploy'])->name('chatbot.deploy');
 Route::post('/chatbot-info/{id}/submit', [ChatbotInfoController::class, 'deploy'])->name('chatbot.submit');
+Route::delete('/chatbot-info/{id}/versions/{versionId}', [ChatbotInfoController::class, 'destroyVersion'])
+    ->name('chatbot.versions.destroy');
 
 Route::get('/chatbot-ui', function () {
     return redirect()->route('admin', ['modal' => 'chatbot']);
