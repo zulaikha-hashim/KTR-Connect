@@ -1,6 +1,7 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { useEffect } from 'react';
 import AppLayout from '../../Components/AppLayout';
+import TablePagination from '../../Components/Hostel/TablePagination';
 
 const navigation = [
   {
@@ -377,54 +378,17 @@ export default function AdminActivityHistory({
             </table>
           </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-4">
-            <p aria-live="polite" className="text-sm text-slate-600">
-              Showing {logs.from ?? 0}–{logs.to ?? 0} of {logs.total}
-              {' · '}
-              Page {logs.current_page} of {logs.last_page}
-            </p>
-
-            <nav
-              aria-label="Activity history pagination"
-              className="flex gap-2"
-            >
-              {logs.prev_page_url ? (
-                <Link
-                  href={logs.prev_page_url}
-                  preserveScroll
-                  className={buttonClass}
-                >
-                  Previous
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className={`${buttonClass} opacity-40`}
-                >
-                  Previous
-                </button>
-              )}
-
-              {logs.next_page_url ? (
-                <Link
-                  href={logs.next_page_url}
-                  preserveScroll
-                  className={buttonClass}
-                >
-                  Next
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className={`${buttonClass} opacity-40`}
-                >
-                  Next
-                </button>
-              )}
-            </nav>
-          </footer>
+          <TablePagination
+            label="Activity history pagination"
+            itemName="entries"
+            from={logs.from ?? 0}
+            to={logs.to ?? 0}
+            total={logs.total}
+            currentPage={logs.current_page}
+            lastPage={logs.last_page}
+            previousHref={logs.prev_page_url}
+            nextHref={logs.next_page_url}
+          />
         </section>
 
         <p className="mt-3 text-xs text-slate-500">

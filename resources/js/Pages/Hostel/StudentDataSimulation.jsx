@@ -1,6 +1,8 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import { useEffect } from 'react';
 import AppLayout from '../../Components/AppLayout';
+import TablePagination from '../../Components/Hostel/TablePagination';
+import useTablePagination from '../../Components/Hostel/useTablePagination';
 
 const profile = {
   name: 'Simulation Preview',
@@ -27,77 +29,86 @@ function formatTime(value) {
 }
 
 function StudentTable({ students, imported = false }) {
+  const { pageItems, pagination } = useTablePagination(students);
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[700px] text-left text-sm">
-        <caption className="sr-only">
-          {imported
-            ? 'Simulated students imported into KTR-Connect'
-            : 'Students in the mock university source'}
-        </caption>
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[700px] text-left text-sm">
+          <caption className="sr-only">
+            {imported
+              ? 'Simulated students imported into KTR-Connect'
+              : 'Students in the mock university source'}
+          </caption>
 
-        <thead className="bg-slate-50 text-xs uppercase text-slate-600">
-          <tr>
-            {[
-              'Matric number',
-              'Full name',
-              'Faculty',
-              'Gender',
-              ...(imported ? ['Last imported (MYT)'] : []),
-            ].map((heading) => (
-              <th
-                key={heading}
-                scope="col"
-                className="px-4 py-3"
-              >
-                {heading}
-              </th>
-            ))}
-          </tr>
-        </thead>
-
-        <tbody className="divide-y divide-slate-100">
-          {students.map((student) => (
-            <tr key={student.matric_number}>
-              <td className="px-4 py-4 font-medium">
-                {student.matric_number}
-              </td>
-
-              <td className="px-4 py-4">
-                {student.full_name || 'Not provided'}
-              </td>
-
-              <td className="px-4 py-4">
-                {student.faculty}
-              </td>
-
-              <td className="px-4 py-4 capitalize">
-                {student.gender}
-              </td>
-
-              {imported && (
-                <td className="px-4 py-4">
-                  {formatTime(student.synced_at)}
-                </td>
-              )}
-            </tr>
-          ))}
-
-          {students.length === 0 && (
+          <thead className="bg-slate-50 text-xs uppercase text-slate-600">
             <tr>
-              <td
-                colSpan={imported ? 5 : 4}
-                className="px-4 py-8 text-center text-slate-500"
-              >
-                {imported
-                  ? 'No simulated students have been imported yet.'
-                  : 'No valid source preview is available.'}
-              </td>
+              {[
+                'Matric number',
+                'Full name',
+                'Faculty',
+                'Gender',
+                ...(imported ? ['Last imported (MYT)'] : []),
+              ].map((heading) => (
+                <th
+                  key={heading}
+                  scope="col"
+                  className="px-4 py-3"
+                >
+                  {heading}
+                </th>
+              ))}
             </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+
+          <tbody className="divide-y divide-slate-100">
+            {pageItems.map((student) => (
+              <tr key={student.matric_number}>
+                <td className="px-4 py-4 font-medium">
+                  {student.matric_number}
+                </td>
+
+                <td className="px-4 py-4">
+                  {student.full_name || 'Not provided'}
+                </td>
+
+                <td className="px-4 py-4">
+                  {student.faculty}
+                </td>
+
+                <td className="px-4 py-4 capitalize">
+                  {student.gender}
+                </td>
+
+                {imported && (
+                  <td className="px-4 py-4">
+                    {formatTime(student.synced_at)}
+                  </td>
+                )}
+              </tr>
+            ))}
+
+            {students.length === 0 && (
+              <tr>
+                <td
+                  colSpan={imported ? 5 : 4}
+                  className="px-4 py-8 text-center text-slate-500"
+                >
+                  {imported
+                    ? 'No simulated students have been imported yet.'
+                    : 'No valid source preview is available.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <TablePagination
+        label={imported ? 'Imported students pagination' : 'Source preview pagination'}
+        itemName="students"
+        {...pagination}
+      />
+    </>
   );
 }
 
@@ -257,7 +268,10 @@ export default function StudentDataSimulation({
             </p>
           </div>
 
-          <StudentTable students={preview?.students ?? []} />
+          <StudentTable
+            key={preview?.hash ?? 'empty-preview'}
+            students={preview?.students ?? []}
+          />
 
           <form
             onSubmit={importStudents}

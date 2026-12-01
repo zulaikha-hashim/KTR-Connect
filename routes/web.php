@@ -5,6 +5,7 @@ use App\Http\Controllers\ChatbotInfoController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
 use App\Http\Controllers\Admin\Hostel\HostelActivityHistoryController;
+use App\Http\Controllers\Admin\Hostel\HostelBlockEligibilityController;
 use App\Http\Controllers\Admin\Hostel\MockStudentSimulationController;
 use App\Http\Controllers\Admin\Hostel\MockStudentAllocationController;
 
@@ -226,12 +227,21 @@ Route::post(
      [HostelAvailabilityController::class, 'store']
  )->name('admin.hostel.beds.restrictions.store');
 
-// Restore Bed Restrictions
+// Restore Bed Restrictions & Block Eligibility
 Route::patch(
     '/admin/hostel/beds/{bed}/restrictions/{restriction}/restore',
     [HostelAvailabilityController::class, 'restore']
 )->name('admin.hostel.beds.restrictions.restore');
 
+Route::get(
+    '/admin/hostel/block-eligibility',
+    [HostelBlockEligibilityController::class, 'index']
+)->name('admin.hostel.block-eligibility.index');
+
+Route::patch(
+    '/admin/hostel/blocks/{block}/eligibility',
+    [HostelBlockEligibilityController::class, 'update']
+)->name('admin.hostel.block-eligibility.update');
 
 // =====================================================
 //                  MERIT TYPE MANAGEMENT

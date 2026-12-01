@@ -65,6 +65,12 @@ const sharedNavigation = [
         href: '/admin/hostel/rooms',
       },
       {
+        label: 'Block Eligibility',
+        icon: 'rule',
+        path: 'admin-hostel-block-eligibility',
+        href: '/admin/hostel/block-eligibility',
+      },
+      {
         label: 'Activity History',
         icon: 'history',
         path: 'admin-hostel-activity-history',

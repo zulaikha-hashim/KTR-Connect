@@ -104,7 +104,7 @@ class HostelActivityHistoryController extends Controller
         $logs = $query
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
-            ->paginate(15)
+            ->paginate(5)
             ->withQueryString()
             ->through(function (HostelAuditLog $log) {
                 return [
