@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import AppLayout from '../../Components/AppLayout';
 
 const profile = {
@@ -13,8 +13,9 @@ function genderLabel(value) {
   return 'Not configured';
 }
 
-function BlockRow({ block }) {
+function BlockRow({ block, sessionId }) {
   const form = useForm({
+    session: sessionId,
     designated_gender: block.designated_gender,
     original_gender: block.designated_gender,
   });
@@ -120,12 +121,18 @@ function BlockRow({ block }) {
 
 export default function BlockEligibility({
   blocks = [],
+  academicSessions = [],
+  selectedSessionId = null,
   successMessage = null,
 }) {
+  const selectedSession = academicSessions.find(
+    (session) => String(session.id) === String(selectedSessionId)
+  );
+
   return (
     <AppLayout
       profile={profile}
-      sessionLabel="Block settings · All academic sessions"
+      sessionLabel={selectedSession?.name ?? 'Block settings'}
     >
       <Head title="Block Eligibility" />
 
@@ -140,15 +147,37 @@ export default function BlockEligibility({
           </h1>
 
           <p className="mt-2 text-slate-600">
-            Set the designated gender for each accommodation block.
+            Set the designated gender for each accommodation block by semester.
           </p>
         </div>
 
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <label htmlFor="eligibility-session" className="block text-sm font-semibold text-slate-800">
+            Academic session
+          </label>
+          <select
+            id="eligibility-session"
+            className="mt-2 w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            value={selectedSessionId ?? ''}
+            disabled={academicSessions.length === 0}
+            onChange={(event) => router.get('/admin/hostel/block-eligibility', {
+              session: event.target.value,
+            }, { preserveScroll: true })}
+          >
+            {academicSessions.length === 0 && (
+              <option value="">No academic sessions available</option>
+            )}
+            {academicSessions.map((session) => (
+              <option key={session.id} value={session.id}>{session.name}</option>
+            ))}
+          </select>
+        </div>
+
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Local administrator preview. A block’s designated gender
-          applies across all academic sessions. It cannot be changed
-          while the block has confirmed reservations or unexpired
-          holds in any session.
+          Local administrator preview. This setting applies to the selected
+          semester. The block’s default designation is used until a semester
+          setting is saved. Confirmed reservations or unexpired holds in the
+          selected semester prevent a change.
         </div>
 
         {successMessage && (
@@ -191,20 +220,23 @@ export default function BlockEligibility({
               </thead>
 
               <tbody>
-                {blocks.map((block) => (
+                {selectedSessionId !== null && blocks.map((block) => (
                   <BlockRow
-                    key={`${block.id}-${block.designated_gender}`}
+                    key={`${selectedSessionId}-${block.id}-${block.designated_gender}`}
                     block={block}
+                    sessionId={selectedSessionId}
                   />
                 ))}
 
-                {blocks.length === 0 && (
+                {(selectedSessionId === null || blocks.length === 0) && (
                   <tr>
                     <td
                       colSpan="5"
                       className="px-5 py-10 text-center text-slate-500"
                     >
-                      No accommodation blocks have been recorded.
+                      {selectedSessionId === null
+                        ? 'An academic session is required to edit eligibility.'
+                        : 'No accommodation blocks have been recorded.'}
                     </td>
                   </tr>
                 )}
@@ -217,7 +249,7 @@ export default function BlockEligibility({
           Saved changes determine which block’s beds match a
           student’s imported gender in Allocation Simulation.
           Existing room details and inventory filters also read
-          the saved block setting.
+          the designation for their selected semester.
         </div>
       </div>
     </AppLayout>

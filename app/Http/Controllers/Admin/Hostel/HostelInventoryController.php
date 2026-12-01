@@ -42,7 +42,12 @@ class HostelInventoryController extends Controller
         $asOf = now()->utc();
         $rooms = HostelRoom::query()
             ->with([
-                'block',
+                'block.sessionEligibilities' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $selectedSessionId),
+
+                'block.closures' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $selectedSessionId)
+                    ->whereNull('ended_at'),
 
                 'beds' => fn ($query) => $query->orderBy('label'),
 
@@ -105,10 +110,16 @@ class HostelInventoryController extends Controller
                     'id' => $room->block->id,
                     'code' => $room->block->code,
                     'name' => $room->block->name,
-                    'residential_zone' => $room->block->residential_zone,
+                    'residential_zone' => $room->block->designatedGenderForSession($selectedSessionId),
                 ],
+                'block_closure' => $room->block->closures->map(fn ($closure) => [
+                    'id' => $closure->id,
+                    'reason' => $closure->reason,
+                    'starts_at' => $closure->starts_at->copy()->utc()->toIso8601String(),
+                    'active' => $closure->starts_at->copy()->utc()->lte($asOf),
+                ])->first(),
                 'beds' => $room->beds
-                    ->map(function ($bed) use ($selectedSessionId) {
+                    ->map(function ($bed) use ($room, $selectedSessionId, $asOf) {
                         $reservation = $bed->reservations->first();
 
                         if ($selectedSessionId === null) {
@@ -117,7 +128,12 @@ class HostelInventoryController extends Controller
                             $availabilityStatus = 'occupied';
                         } elseif ($reservation?->status === 'held') {
                             $availabilityStatus = 'held';
-                        } elseif ($bed->restrictions->isNotEmpty()) {
+                        } elseif (
+                            $bed->restrictions->isNotEmpty()
+                            || $room->block->closures->contains(
+                                fn ($closure) => $closure->starts_at->copy()->utc()->lte($asOf)
+                            )
+                        ) {
                             $availabilityStatus = 'unavailable';
                         } else {
                             $availabilityStatus = 'available';

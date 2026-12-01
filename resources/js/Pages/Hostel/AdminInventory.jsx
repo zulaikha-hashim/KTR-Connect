@@ -1,5 +1,6 @@
 import { Head, router } from '@inertiajs/react';
 import { useState } from 'react';
+import BlockClosurePanel from '../../Components/Hostel/BlockClosurePanel';
 import AppLayout from '../../Components/AppLayout';
 import TablePagination from '../../Components/Hostel/TablePagination';
 import useTablePagination from '../../Components/Hostel/useTablePagination';
@@ -444,6 +445,15 @@ export default function AdminInventory({
             : 'No academic session is configured. Physical inventory is shown, but booking availability has not been assessed.'}
         </p>
 
+        {selectedSession && blocks.length > 0 && (
+          <BlockClosurePanel
+            key={selectedSessionId}
+            blocks={blocks}
+            rooms={rooms}
+            sessionId={selectedSessionId}
+          />
+        )}
+
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
@@ -485,6 +495,11 @@ export default function AdminInventory({
                       <div className="text-xs capitalize text-slate-500">
                         {room.block.residential_zone}
                       </div>
+                      {room.block_closure && (
+                        <div className="mt-1 text-xs font-medium text-amber-800">
+                          {room.block_closure.active ? 'Block closed' : 'Closure scheduled'}
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-4 py-4">

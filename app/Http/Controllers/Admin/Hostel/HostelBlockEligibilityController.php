@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin\Hostel;
 
 use App\Http\Controllers\Controller;
+use App\Models\HostelAcademicSession;
 use App\Models\HostelBed;
 use App\Models\HostelBlock;
 use App\Models\HostelReservation;
@@ -19,8 +20,23 @@ class HostelBlockEligibilityController extends Controller
     {
         $this->ensureLocalPreview($request);
 
+        $validated = $request->validate([
+            'session' => ['nullable', 'integer', 'exists:hostel_academic_sessions,id'],
+        ]);
+
+        $academicSessions = HostelAcademicSession::query()
+            ->orderByDesc('academic_year')
+            ->orderByDesc('semester')
+            ->get(['id', 'name']);
+
+        $selectedSessionId = isset($validated['session'])
+            ? (int) $validated['session']
+            : $academicSessions->first()?->id;
+
         $blocks = HostelBlock::query()
             ->with([
+                'sessionEligibilities' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $selectedSessionId),
                 'rooms' => fn ($query) => $query->withCount('beds'),
             ])
             ->orderBy('code')
@@ -29,7 +45,7 @@ class HostelBlockEligibilityController extends Controller
                 'id' => $block->id,
                 'code' => $block->code,
                 'name' => $block->name,
-                'designated_gender' => $block->residential_zone,
+                'designated_gender' => $block->designatedGenderForSession($selectedSessionId),
                 'room_count' => $block->rooms->count(),
                 'bed_count' => (int) $block->rooms->sum('beds_count'),
             ])
@@ -37,6 +53,8 @@ class HostelBlockEligibilityController extends Controller
 
         return Inertia::render('Hostel/BlockEligibility', [
             'blocks' => $blocks,
+            'academicSessions' => $academicSessions,
+            'selectedSessionId' => $selectedSessionId,
             'successMessage' => $request->session()->get(
                 'blockEligibilitySuccess'
             ),
@@ -50,6 +68,7 @@ class HostelBlockEligibilityController extends Controller
         $this->ensureLocalPreview($request);
 
         $validated = $request->validate([
+            'session' => ['required', 'integer', 'exists:hostel_academic_sessions,id'],
             'designated_gender' => [
                 'required',
                 'string',
@@ -62,9 +81,12 @@ class HostelBlockEligibilityController extends Controller
             ],
         ]);
 
+        $sessionId = (int) $validated['session'];
+
         $changed = DB::transaction(function () use (
             $block,
-            $validated
+            $validated,
+            $sessionId
         ) {
             // Allocation and availability actions also lock beds.
             // Lock them first so a new allocation cannot slip through
@@ -81,9 +103,16 @@ class HostelBlockEligibilityController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($block->id);
 
+            $lockedBlock->load([
+                'sessionEligibilities' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $sessionId)
+                    ->lockForUpdate(),
+            ]);
+            $currentGender = $lockedBlock->designatedGenderForSession($sessionId);
+
             // Reject a form opened before another administrator's change.
             if (
-                $lockedBlock->residential_zone
+                $currentGender
                 !== $validated['original_gender']
             ) {
                 throw ValidationException::withMessages([
@@ -93,7 +122,7 @@ class HostelBlockEligibilityController extends Controller
             }
 
             if (
-                $lockedBlock->residential_zone
+                $currentGender
                 === $validated['designated_gender']
             ) {
                 return false;
@@ -102,6 +131,7 @@ class HostelBlockEligibilityController extends Controller
             $asOf = now()->utc();
 
             $activeReservation = HostelReservation::query()
+                ->where('hostel_academic_session_id', $sessionId)
                 ->whereHas('bed.room', function ($query) use (
                     $lockedBlock
                 ) {
@@ -127,23 +157,24 @@ class HostelBlockEligibilityController extends Controller
             if ($activeReservation !== null) {
                 throw ValidationException::withMessages([
                     'designated_gender' =>
-                        'This block has confirmed reservations or unexpired holds in an academic session. Resolve those allocations before changing its designated gender.',
+                        'This block has confirmed reservations or unexpired holds in the selected semester. Resolve those allocations before changing its designated gender.',
                 ]);
             }
 
-            $lockedBlock->update([
-                'residential_zone' => $validated['designated_gender'],
-            ]);
+            $lockedBlock->sessionEligibilities()->updateOrCreate(
+                ['hostel_academic_session_id' => $sessionId],
+                ['designated_gender' => $validated['designated_gender']]
+            );
 
             return true;
         }, 3);
 
         return redirect()
-            ->route('admin.hostel.block-eligibility.index')
+            ->route('admin.hostel.block-eligibility.index', ['session' => $sessionId])
             ->with(
                 'blockEligibilitySuccess',
                 $changed
-                    ? 'Block designated gender updated successfully.'
+                    ? 'Block designated gender updated for the selected semester.'
                     : 'No change was needed. The designated gender is already set to that value.'
             );
     }

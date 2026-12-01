@@ -266,14 +266,13 @@ class MockStudentImportService
                             ->where('hold_expires_at', '>', $now);
                     });
             })
-            ->whereHas('bed.room.block', function ($query) use ($student) {
-                $query->where(
-                    'residential_zone',
-                    '!=',
-                    $student['gender']
-                );
-            })
-            ->exists();
+            ->with('bed.room.block.sessionEligibilities')
+            ->get()
+            ->contains(fn (HostelReservation $reservation) =>
+                $reservation->bed->room->block->designatedGenderForSession(
+                    $reservation->hostel_academic_session_id
+                ) !== $student['gender']
+            );
 
         if ($hasConflictingBooking) {
             throw ValidationException::withMessages([

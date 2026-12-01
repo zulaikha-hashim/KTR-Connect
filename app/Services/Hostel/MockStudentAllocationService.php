@@ -4,6 +4,7 @@ namespace App\Services\Hostel;
 
 use App\Models\HostelAcademicSession;
 use App\Models\HostelBed;
+use App\Models\HostelBlock;
 use App\Models\HostelReservation;
 use App\Models\HostelRestriction;
 use App\Models\HostelStudentProfile;
@@ -44,9 +45,9 @@ class MockStudentAllocationService
                 ->lockForUpdate()
                 ->findOrFail($bedId);
 
-            $bed->load('room.block');
-
-            $block = $bed->room?->block;
+            $block = HostelBlock::query()
+                ->lockForUpdate()
+                ->find($bed->room?->hostel_block_id);
 
             if ($block === null) {
                 throw ValidationException::withMessages([
@@ -55,10 +56,28 @@ class MockStudentAllocationService
                 ]);
             }
 
-            if ($block->residential_zone !== $profile->gender) {
+            $block->load([
+                'sessionEligibilities' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $academicSession->id)
+                    ->lockForUpdate(),
+            ]);
+
+            if ($block->designatedGenderForSession($academicSession->id) !== $profile->gender) {
                 throw ValidationException::withMessages([
                     'hostel_bed_id' =>
                         'Choose a bed in a block matching the student’s gender.',
+                ]);
+            }
+
+            $closure = $block->closures()
+                ->where('hostel_academic_session_id', $academicSession->id)
+                ->whereNull('ended_at')
+                ->lockForUpdate()
+                ->first(['id']);
+
+            if ($closure !== null) {
+                throw ValidationException::withMessages([
+                    'hostel_bed_id' => 'This block is closed or scheduled to close in this semester.',
                 ]);
             }
 

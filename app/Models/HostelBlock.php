@@ -13,6 +13,23 @@ class HostelBlock extends Model
         'residential_zone',
     ];
 
+    public function sessionEligibilities(): HasMany
+    {
+        return $this->hasMany(HostelBlockSessionEligibility::class);
+    }
+
+    public function designatedGenderForSession(?int $sessionId): string
+    {
+        return $this->sessionEligibilities
+            ->firstWhere('hostel_academic_session_id', $sessionId)
+            ?->designated_gender ?? $this->residential_zone;
+    }
+
+    public function closures(): HasMany
+    {
+        return $this->hasMany(HostelBlockClosure::class);
+    }
+
     public function rooms(): HasMany
     {
         return $this->hasMany(

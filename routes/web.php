@@ -233,6 +233,16 @@ Route::patch(
     [HostelAvailabilityController::class, 'restore']
 )->name('admin.hostel.beds.restrictions.restore');
 
+Route::post(
+    '/admin/hostel/blocks/{block}/closures',
+    [HostelAvailabilityController::class, 'closeBlock']
+)->name('admin.hostel.blocks.closures.store');
+
+Route::patch(
+    '/admin/hostel/blocks/{block}/closures/{closure}/reopen',
+    [HostelAvailabilityController::class, 'reopenBlock']
+)->name('admin.hostel.blocks.closures.reopen');
+
 Route::get(
     '/admin/hostel/block-eligibility',
     [HostelBlockEligibilityController::class, 'index']

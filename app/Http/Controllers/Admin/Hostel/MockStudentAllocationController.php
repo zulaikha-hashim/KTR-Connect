@@ -77,7 +77,11 @@ class MockStudentAllocationController extends Controller
 
         $beds = HostelBed::query()
             ->with([
-                'room.block',
+                'room.block.sessionEligibilities' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $selectedSessionId),
+                'room.block.closures' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $selectedSessionId)
+                    ->whereNull('ended_at'),
                 'restrictions' => function ($query) use (
                     $selectedSessionId,
                     $asOf
@@ -97,7 +101,7 @@ class MockStudentAllocationController extends Controller
                 },
             ])
             ->get()
-            ->map(function ($bed) use ($reservedBedIds) {
+            ->map(function ($bed) use ($reservedBedIds, $selectedSessionId) {
                 $room = $bed->room;
                 $block = $room?->block;
 
@@ -106,12 +110,13 @@ class MockStudentAllocationController extends Controller
                     'label' => $bed->label,
                     'room_number' => $room?->room_number,
                     'block_code' => $block?->code,
-                    'gender' => $block?->residential_zone,
+                    'gender' => $block?->designatedGenderForSession($selectedSessionId),
                     'available' =>
                         $room !== null
                         && $block !== null
                         && !in_array($bed->id, $reservedBedIds, true)
-                        && $bed->restrictions->isEmpty(),
+                        && $bed->restrictions->isEmpty()
+                        && $block->closures->isEmpty(),
                 ];
             })
             ->sortBy(fn ($bed) =>
