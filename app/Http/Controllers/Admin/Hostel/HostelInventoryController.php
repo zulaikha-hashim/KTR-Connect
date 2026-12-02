@@ -89,7 +89,10 @@ class HostelInventoryController extends Controller
                                         ->where('hold_expires_at', '>', $asOf);
                                 });
                         })
-                        ->with('student:id,name');
+                        ->with([
+                            'student:id,name',
+                            'student.hostelStudentProfile:user_id,gender',
+                        ]);
                 },
             ])
             ->orderBy('room_number')
@@ -165,6 +168,8 @@ class HostelInventoryController extends Controller
                                 ->values(),
 
                             'reservation' => $reservation ? [
+                                'id' => $reservation->id,
+                                'student_gender' => $reservation->student?->hostelStudentProfile?->gender,
                                 'reference' => $reservation->reference,
                                 'status' => $reservation->status,
                                 'student_name' => $reservation->student?->name,

@@ -562,6 +562,16 @@ export default function AdminInventory({
         <RoomDetailsDialog
           room={selectedRoom}
           onClose={() => setSelectedRoom(null)}
+          rooms={rooms}
+          sessionId={selectedSessionId}
+          onMoved={() => {
+            setSelectedRoom(null);
+            setAvailabilityMessage('Resident moved to the new bed.');
+          }}
+          onReleased={() => {
+            setSelectedRoom(null);
+            setAvailabilityMessage('Placement released.');
+          }}
         />
 
         {availabilityRoom && (

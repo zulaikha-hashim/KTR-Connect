@@ -44,6 +44,7 @@ function stateLabel(value) {
 
 export default function AdminActivityHistory({
   logs,
+  placementLogs,
   academicSessions = [],
   filters,
 }) {
@@ -170,6 +171,8 @@ export default function AdminActivityHistory({
                   <option value="">All actions</option>
                   <option value="restricted">Restricted</option>
                   <option value="restored">Restored</option>
+                  <option value="moved">Moved</option>
+                  <option value="released">Released</option>
                 </select>
               </label>
 
@@ -219,10 +222,12 @@ export default function AdminActivityHistory({
           )}
         </form>
 
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <section 
+          hidden={['moved', 'released'].includes(filters.action)}
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-4 py-4">
             <h2 className="font-semibold text-slate-900">
-              Recorded Actions
+              Recorded changes describe availability
             </h2>
 
             <p className="mt-1 text-sm text-slate-500">
@@ -362,6 +367,73 @@ export default function AdminActivityHistory({
           Recorded changes describe availability at the time of the action,
           in the stated context. They do not represent current occupancy.
         </p>
+
+        {placementLogs && !['restricted', 'restored'].includes(filters.action) && (
+          <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 p-4">
+              <h2 className="font-semibold text-slate-900">Placement History</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                {placementLogs.total} matching records · Newest first
+              </p>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[950px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+                  <tr>
+                    {['Time (MYT)', 'Resident', 'Action', 'Previous bed', 'New bed', 'Reason'].map((heading) => (
+                      <th key={heading} scope="col" className="px-4 py-3">{heading}</th>
+                    ))}
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100">
+                  {placementLogs.data.map((log) => (
+                    <tr key={log.id} className="align-top hover:bg-slate-50">
+                      <td className="whitespace-nowrap p-4">
+                        {formatTime(log.occurred_at)}
+                        <p className="mt-1 text-xs text-slate-500">By {log.actor_name}</p>
+                      </td>
+                      <td className="p-4">
+                        <p className="font-medium">{log.student_name}</p>
+                        <p className="mt-1 text-xs text-slate-500">{log.event_session || '—'}</p>
+                      </td>
+                      <td className="p-4">{log.action === 'moved' ? 'Moved' : 'Released'}</td>
+                      <td className="whitespace-nowrap p-4">
+                        {log.from_room ? `${log.from_room} · Bed ${log.from_bed}` : '—'}
+                      </td>
+                      <td className="whitespace-nowrap p-4">
+                        {log.to_room ? `${log.to_room} · Bed ${log.to_bed}` : '—'}
+                      </td>
+                      <td className="min-w-48 whitespace-pre-wrap break-words p-4">{log.reason}</td>
+                    </tr>
+                  ))}
+
+                  {placementLogs.data.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                        No placement records match these filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <TablePagination
+              label="Placement history pagination"
+              itemName="entries"
+              from={placementLogs.from ?? 0}
+              to={placementLogs.to ?? 0}
+              total={placementLogs.total}
+              currentPage={placementLogs.current_page}
+              lastPage={placementLogs.last_page}
+              previousHref={placementLogs.prev_page_url}
+              nextHref={placementLogs.next_page_url}
+            />
+          </section>
+        )}
+
       </div>
     </AppLayout>
   );

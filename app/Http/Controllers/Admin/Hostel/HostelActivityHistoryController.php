@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Hostel;
 use App\Http\Controllers\Controller;
 use App\Models\HostelAcademicSession;
 use App\Models\HostelAuditLog;
+use App\Models\HostelReservation;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -34,7 +35,7 @@ class HostelActivityHistoryController extends Controller
             ],
             'action' => [
                 'nullable',
-                Rule::in(['restricted', 'restored']),
+                Rule::in(['restricted', 'restored', 'moved', 'released']),
             ],
             'search' => [
                 'nullable',
@@ -87,7 +88,9 @@ class HostelActivityHistoryController extends Controller
             );
         }
 
-        if ($action !== '') {
+        if (in_array($action, ['moved', 'released'], true)) {
+            $query->whereRaw('1 = 0');
+        } elseif ($action !== '') {
             $query->where('action', $action);
         }
 
@@ -134,8 +137,64 @@ class HostelActivityHistoryController extends Controller
                 ];
             });
 
+        $placementQuery = HostelReservation::query()
+        ->where('status', 'released')
+        ->whereNotNull('placement_changed_by')
+        ->whereNotNull('released_at')
+        ->with([
+            'student:id,name',
+            'placementActor:id,name',
+            'academicSession:id,name',
+            'bed.room',
+            'movedToReservation.bed.room',
+        ]);
+
+    if ($sessionId !== null) {
+        $placementQuery->where('hostel_academic_session_id', $sessionId);
+    }
+
+    if ($action === 'moved') {
+        $placementQuery->whereNotNull('moved_to_reservation_id');
+    } elseif ($action === 'released') {
+        $placementQuery->whereNull('moved_to_reservation_id');
+    } elseif ($action !== '') {
+        $placementQuery->whereRaw('1 = 0');
+    }
+
+    if ($search !== '') {
+        $matchesRoom = fn ($room) => $room->where('room_number', 'like', '%' . $search . '%');
+
+        $placementQuery->where(fn ($query) => $query
+            ->whereHas('bed.room', $matchesRoom)
+            ->orWhereHas('movedToReservation.bed.room', $matchesRoom));
+    }
+
+    $placementLogs = $placementQuery
+        ->orderByDesc('released_at')
+        ->orderByDesc('id')
+        ->paginate(5, ['*'], 'placement_page')
+        ->withQueryString()
+        ->through(function (HostelReservation $reservation) {
+            $newBed = $reservation->movedToReservation?->bed;
+
+            return [
+                'id' => $reservation->id,
+                'action' => $reservation->moved_to_reservation_id ? 'moved' : 'released',
+                'occurred_at' => $reservation->released_at->copy()->utc()->toIso8601String(),
+                'student_name' => $reservation->student?->name ?? 'Unknown',
+                'actor_name' => $reservation->placementActor?->name ?? 'Unknown',
+                'event_session' => $reservation->academicSession?->name,
+                'from_room' => $reservation->bed?->room?->room_number,
+                'from_bed' => $reservation->bed?->label,
+                'to_room' => $newBed?->room?->room_number,
+                'to_bed' => $newBed?->label,
+                'reason' => $reservation->placement_change_reason,
+            ];
+        });
+
         return Inertia::render('Hostel/AdminActivityHistory', [
             'logs' => $logs,
+            'placementLogs' => $placementLogs,
             'academicSessions' => $academicSessions,
             'filters' => [
                 'session' => $sessionId === null

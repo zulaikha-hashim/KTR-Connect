@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
 use App\Http\Controllers\Admin\Hostel\HostelActivityHistoryController;
 use App\Http\Controllers\Admin\Hostel\HostelBlockEligibilityController;
+use App\Http\Controllers\Admin\Hostel\HostelPlacementController;
 use App\Http\Controllers\Admin\Hostel\MockStudentSimulationController;
 use App\Http\Controllers\Admin\Hostel\MockStudentAllocationController;
 
@@ -194,6 +195,16 @@ Route::get(
     '/admin/hostel/rooms',
     [HostelInventoryController::class, 'index']
 )->name('admin.hostel.rooms.index');
+
+Route::patch(
+    '/admin/hostel/reservations/{reservation}/move',
+    [HostelPlacementController::class, 'move']
+)->name('admin.hostel.reservations.move');
+
+Route::patch(
+    '/admin/hostel/reservations/{reservation}/release',
+    [HostelPlacementController::class, 'release']
+)->name('admin.hostel.reservations.release');
 
 // Hostel Activity History
 Route::get(

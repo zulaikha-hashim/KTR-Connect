@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import BedStatusBadge from './BedStatusBadge';
+import MovePlacementForm from './MovePlacementForm';
+import ReleasePlacementForm from './ReleasePlacementForm';
 
 const categoryLabels = {
   single_standard: 'Single Standard',
@@ -13,7 +15,15 @@ function measurement(value, unit) {
     : `${value} ${unit}`;
 }
 
-export default function RoomDetailsDialog({ room, onClose }) {
+export default function RoomDetailsDialog({
+  room,
+  onClose,
+  rooms = [],
+  sessionId,
+  onMoved,
+  onReleased,
+}) {
+
   const dialogRef = useRef(null);
 
   useEffect(() => {
@@ -220,6 +230,25 @@ export default function RoomDetailsDialog({ room, onClose }) {
                         No confirmed allocation or unexpired hold exists for
                         this bed in the selected academic session.
                       </p>
+                    )}
+
+                    {sessionId && onMoved && bed.reservation?.status === 'confirmed' && (
+                      <MovePlacementForm
+                        key={bed.reservation.id}
+                        reservation={bed.reservation}
+                        rooms={rooms}
+                        sessionId={sessionId}
+                        onMoved={onMoved}
+                      />
+                    )}
+
+                    {sessionId && onReleased && bed.reservation?.status === 'confirmed' && (
+                      <ReleasePlacementForm
+                        key={bed.reservation.id}
+                        reservation={bed.reservation}
+                        sessionId={sessionId}
+                        onReleased={onReleased}
+                      />
                     )}
 
                     {(bed.restrictions || []).map((restriction) => (
