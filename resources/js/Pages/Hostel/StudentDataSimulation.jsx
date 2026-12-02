@@ -166,7 +166,7 @@ export default function StudentDataSimulation({
             Hostel Management · Development Simulation
           </p>
 
-          <h1 className="text-2xl font-bold text-slate-900">
+          <h1 className="font-display-lg text-display-lg-mobile tracking-tight text-on-surface sm:text-display-lg">
             Student Data Simulation
           </h1>
 

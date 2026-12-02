@@ -146,6 +146,11 @@ export default function AppLayout({
       }
 
       const [path, query = ''] = item.href.split('?');
+
+      if (path.startsWith('/admin/hostel/') && query === '') {
+        return path === currentPath;
+      }
+
       return path === currentPath && query.split('#')[0] === currentQuery;
     })
   );

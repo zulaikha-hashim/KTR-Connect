@@ -142,7 +142,7 @@ export default function BlockEligibility({
             Hostel Management
           </p>
 
-          <h1 className="mt-2 text-3xl font-bold text-slate-900">
+          <h1 className="mt-2 font-display-lg text-display-lg-mobile tracking-tight text-on-surface sm:text-display-lg">
             Configure Block Eligibility
           </h1>
 

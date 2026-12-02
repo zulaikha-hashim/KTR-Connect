@@ -106,7 +106,7 @@ export default function AllocationSimulation({
           <p className="text-sm font-semibold uppercase text-[#7A1C2D]">
             Hostel Management · Development Simulation
           </p>
-          <h1 className="mt-2 text-3xl font-bold">
+          <h1 className="mt-2 font-display-lg text-display-lg-mobile tracking-tight text-on-surface sm:text-display-lg">
             Allocation Simulation
           </h1>
           <p className="mt-2 text-slate-600">
