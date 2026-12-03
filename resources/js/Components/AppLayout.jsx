@@ -8,6 +8,12 @@ const sharedNavigation = [
     title: 'Student Resident',
     items: [
       {
+        label: 'MyRoom',
+        icon: 'bed',
+        path: 'student-hostel-my-room',
+        href: '/student/hostel/my-room',
+      },
+      {
         label: 'Merit & Room Eligibility',
         icon: 'verified',
         path: 'student-merit-and-room-eligibility',
@@ -145,7 +151,7 @@ export default function AppLayout({
         return currentPath.startsWith('/admin/hostel/simulation/');
       }
 
-      if (path.startsWith('/admin/hostel/') && query === '') {
+      if ((path.startsWith('/admin/hostel/') || item.path === 'student-hostel-my-room') && query === '') {
         return path === currentPath;
       }
 

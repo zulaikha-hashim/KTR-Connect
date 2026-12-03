@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\Hostel\HostelBlockEligibilityController;
 use App\Http\Controllers\Admin\Hostel\HostelPlacementController;
 use App\Http\Controllers\Admin\Hostel\MockStudentSimulationController;
 use App\Http\Controllers\Admin\Hostel\MockStudentAllocationController;
+use App\Http\Controllers\Student\Hostel\MyRoomController;
 
 use App\Http\Controllers\PicDirectoryController;
 use App\Models\ActivityApplication;
@@ -191,6 +192,12 @@ Route::get('/admin/support', function () {
 // =====================================================
 
 // Hostel Room Inventory
+
+Route::get(
+    '/student/hostel/my-room',
+    [MyRoomController::class, 'index']
+)->name('student.hostel.my-room');
+
 Route::get(
     '/admin/hostel/rooms',
     [HostelInventoryController::class, 'index']
