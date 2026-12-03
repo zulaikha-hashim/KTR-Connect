@@ -1,5 +1,4 @@
-import { Head, router, useForm } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import AppLayout from '../../Components/AppLayout';
 import TablePagination from '../../Components/Hostel/TablePagination';
 import useTablePagination from '../../Components/Hostel/useTablePagination';
@@ -118,24 +117,37 @@ export default function StudentDataSimulation({
   students = [],
   importResult = null,
 }) {
-  const {
-    data,
-    setData,
-    post,
-    processing,
-    errors,
-  } = useForm({
-    source_hash: preview?.hash ?? '',
-  });
+  const { transform, post, processing, errors } = useForm();
+  const workbookForm = useForm({ student_file: null });
+  const isWorkbookPreview = preview?.source === 'workbook';
+  const isBusy = processing || workbookForm.processing;
+  const hasSelectedFile = Boolean(workbookForm.data.student_file);
+  const canImport = Boolean(preview?.hash) && !isBusy && !hasSelectedFile;
 
-  useEffect(() => {
-    setData('source_hash', preview?.hash ?? '');
-  }, [preview?.hash]);
+  function previewWorkbook(event) {
+    event.preventDefault();
+
+    if (!hasSelectedFile || isBusy) return;
+
+    const form = event.currentTarget;
+    workbookForm.post('/admin/hostel/simulation/students/preview', {
+      preserveScroll: true,
+      onSuccess: () => {
+        form.reset();
+        workbookForm.reset();
+      },
+    });
+  }
 
   function importStudents(event) {
     event.preventDefault();
 
-    if (!preview || processing) return;
+    if (!canImport) return;
+
+    transform(() => ({
+      source_hash: preview.hash,
+      source: preview.source,
+    }));
 
     post('/admin/hostel/simulation/students/import', {
       preserveScroll: true,
@@ -181,6 +193,44 @@ export default function StudentDataSimulation({
           It is not connected to UTMDigital. Importing students
           does not assign beds or create bookings.
         </p>
+
+        <form
+          onSubmit={previewWorkbook}
+          className="mb-6 rounded-xl border border-slate-200 bg-white p-4"
+        >
+          <label
+            htmlFor="student-workbook"
+            className="block font-semibold text-slate-900"
+          >
+            Select student Excel file
+          </label>
+          <input
+            id="student-workbook"
+            name="student_file"
+            type="file"
+            accept=".xlsx"
+            disabled={isBusy}
+            onChange={(event) => {
+              workbookForm.setData('student_file', event.target.files[0] ?? null);
+              workbookForm.clearErrors();
+            }}
+            className="mt-3 block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-medium file:text-slate-900"
+          />
+          <button
+            type="submit"
+            disabled={!hasSelectedFile || isBusy}
+            className={`${buttonClass} mt-3`}
+          >
+            {workbookForm.processing ? 'Loading preview…' : 'Preview Excel'}
+          </button>
+          {workbookForm.hasErrors && (
+            <div role="alert" className="mt-3 space-y-1 text-sm text-red-800">
+              {Object.entries(workbookForm.errors).map(([field, message]) => (
+                <p key={field}>{message}</p>
+              ))}
+            </div>
+          )}
+        </form>
 
         <section
           aria-label="Simulation summary"
@@ -259,7 +309,7 @@ export default function StudentDataSimulation({
         <section className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-200 p-4">
             <h2 className="font-semibold text-slate-900">
-              Mock University Source Preview
+              {isWorkbookPreview ? 'Excel Source Preview' : 'Mock University Source Preview'}
             </h2>
 
             <p className="mt-1 text-sm text-slate-600">
@@ -279,20 +329,16 @@ export default function StudentDataSimulation({
           >
             <button
               type="button"
-              disabled={processing}
+              disabled={isBusy}
               onClick={refreshPreview}
               className={buttonClass}
             >
-              Refresh Preview
+              {isWorkbookPreview ? 'Use Sample Data' : 'Refresh Preview'}
             </button>
 
             <button
               type="submit"
-              disabled={
-                !preview
-                || !data.source_hash
-                || processing
-              }
+              disabled={!canImport}
               className="rounded-lg bg-[#7A1C2D] px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {processing
@@ -316,6 +362,18 @@ export default function StudentDataSimulation({
           </div>
 
           <StudentTable students={students} imported />
+
+          {students.length > 0 && (
+            <div className="border-t border-slate-200 p-4">
+              <Link
+                href="/admin/hostel/simulation/allocations"
+                className={buttonClass}
+              >
+                Continue to bed allocation
+              </Link>
+            </div>
+          )}
+
         </section>
       </div>
     </AppLayout>

@@ -26,15 +26,28 @@ class MockStudentImportService
         ];
     }
 
-    public function import(string $expectedHash): array
+    public function previewWorkbook(array $rows): array
     {
-        $source = $this->readSource();
+        $students = $this->validateSource([
+            'source' => 'mock_utmdigital',
+            'students' => $rows,
+        ]);
 
-        // Require another preview if the source file has changed.
+        return [
+            'source' => 'workbook',
+            'hash' => bin2hex(random_bytes(32)),
+            'total' => count($students),
+            'students' => $students,
+        ];
+    }
+
+    public function import(string $expectedHash, ?array $workbookPreview = null): array
+    {
+        $source = $workbookPreview ?? $this->readSource();
+
         if (!hash_equals($source['hash'], $expectedHash)) {
             throw ValidationException::withMessages([
-                'simulation' =>
-                    'The source file changed. Refresh the preview before importing.',
+                'simulation' => 'The source preview changed. Preview the student data again before importing.',
             ]);
         }
 
@@ -164,6 +177,14 @@ class MockStudentImportService
             ]);
         }
 
+            return [
+            'hash' => hash('sha256', $contents),
+            'students' => $this->validateSource($payload),
+        ];
+    }
+
+    private function validateSource(array $payload): array
+    {
         // Normalise text before checking required values and duplicates.
         if (
             isset($payload['students'])
@@ -239,10 +260,7 @@ class MockStudentImportService
             ],
         ])->validate();
 
-        return [
-            'hash' => hash('sha256', $contents),
-            'students' => $validated['students'],
-        ];
+            return $validated['students'];
     }
 
     private function checkGenderChange(

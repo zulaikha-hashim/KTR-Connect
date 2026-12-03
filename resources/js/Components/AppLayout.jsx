@@ -77,16 +77,10 @@ const sharedNavigation = [
         href: '/admin/hostel/activity-history',
       },
       {
-        label: 'Student Data Simulation',
+        label: 'Hostel Simulation',
         icon: 'science',
-        path: 'admin-hostel-student-data-simulation',
+        path: 'admin-hostel-simulation',
         href: '/admin/hostel/simulation/students',
-      },
-      {
-        label: 'Allocation Simulation',
-        icon: 'science',
-        path: 'admin-hostel-allocation-simulation',
-        href: '/admin/hostel/simulation/allocations',
       },
     ],
   },
@@ -146,6 +140,10 @@ export default function AppLayout({
       }
 
       const [path, query = ''] = item.href.split('?');
+
+      if (item.path === 'admin-hostel-simulation') {
+        return currentPath.startsWith('/admin/hostel/simulation/');
+      }
 
       if (path.startsWith('/admin/hostel/') && query === '') {
         return path === currentPath;

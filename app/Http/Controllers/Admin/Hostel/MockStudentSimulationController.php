@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Hostel;
 use App\Http\Controllers\Controller;
 use App\Models\HostelStudentProfile;
 use App\Services\Hostel\MockStudentImportService;
+use App\Services\Hostel\StudentSimulationWorkbookReader;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +25,13 @@ class MockStudentSimulationController extends Controller
         $sourceErrors = [];
 
         try {
-            $preview = $importer->preview();
+                $preview = $request->query('source') === 'workbook'
+                ? $request->session()->get('studentWorkbookPreview')
+                : $importer->preview();
+
+            if ($preview === null) {
+                $sourceErrors[] = 'The Excel preview expired. Select the workbook and preview it again.';
+            }
         } catch (ValidationException $exception) {
             $sourceErrors = collect($exception->errors())
                 ->flatten()
@@ -61,6 +68,27 @@ class MockStudentSimulationController extends Controller
         ]);
     }
 
+    public function previewWorkbook(
+        Request $request,
+        StudentSimulationWorkbookReader $reader,
+        MockStudentImportService $importer
+    ): RedirectResponse {
+        $this->ensureLocalPreview($request);
+
+        $request->validate([
+            'student_file' => ['required', 'file', 'extensions:xlsx'],
+        ]);
+
+        $rows = $reader->read($request->file('student_file')->getPathname());
+        $preview = $importer->previewWorkbook($rows);
+        $request->session()->put('studentWorkbookPreview', $preview);
+
+        return redirect()->route(
+            'admin.hostel.simulation.students.index',
+            ['source' => 'workbook']
+        );
+    }
+
     public function importStudents(
         Request $request,
         MockStudentImportService $importer
@@ -74,10 +102,22 @@ class MockStudentSimulationController extends Controller
                 'size:64',
                 'regex:/^[a-f0-9]{64}$/',
             ],
+            'source' => ['sometimes', 'in:mock_utmdigital,workbook'],
         ]);
 
+        $fromWorkbook = ($validated['source'] ?? null) === 'workbook';
+        $workbookPreview = $fromWorkbook
+            ? $request->session()->get('studentWorkbookPreview')
+            : null;
+
+        if ($fromWorkbook && $workbookPreview === null) {
+            throw ValidationException::withMessages([
+                'simulation' => 'The Excel preview expired. Select the workbook and preview it again.',
+            ]);
+        }
+
         try {
-            $result = $importer->import($validated['source_hash']);
+            $result = $importer->import($validated['source_hash'], $workbookPreview);
         } catch (QueryException $exception) {
             // A simultaneous import may reach a unique constraint first.
             if ((int) ($exception->errorInfo[1] ?? 0) !== 1062) {
@@ -92,7 +132,10 @@ class MockStudentSimulationController extends Controller
         }
 
         return redirect()
-            ->route('admin.hostel.simulation.students.index')
+            ->route(
+                'admin.hostel.simulation.students.index',
+                $fromWorkbook ? ['source' => 'workbook'] : []
+            )
             ->with('studentImportResult', $result);
     }
 

@@ -294,6 +294,11 @@ Route::get(
 )->name('admin.hostel.simulation.students.index');
 
 Route::post(
+    '/admin/hostel/simulation/students/preview',
+    [MockStudentSimulationController::class, 'previewWorkbook']
+)->name('admin.hostel.simulation.students.preview');
+
+Route::post(
     '/admin/hostel/simulation/students/import',
     [MockStudentSimulationController::class, 'importStudents']
 )->name('admin.hostel.simulation.students.import');
