@@ -17,17 +17,30 @@ class ActivityApplicationTest extends TestCase
 {
     use RefreshDatabase;
 
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($this->admin);
+    }
+
     public function test_staff_page_loads_applications_from_the_database(): void
     {
+        $felo = User::factory()->create();
         ActivityApplication::create([
+            'felo_id' => $felo->id,
             'activity_name' => 'Database Activity',
             'status' => 'pending',
         ]);
 
-        $this->get('/')
+        $this->actingAs($felo)
+            ->get('/')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('ActivityApplication')
+                ->component('Staff/ActivityApplication')
                 ->has('applications', 1)
                 ->where('applications.0.activity_name', 'Database Activity'));
     }
@@ -49,7 +62,7 @@ class ActivityApplicationTest extends TestCase
             ->get('/')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('ActivityApplication')
+                ->component('Staff/ActivityApplication')
                 ->has('applications', 1)
                 ->where('applications.0.activity_name', 'My Activity'));
     }
@@ -84,12 +97,13 @@ class ActivityApplicationTest extends TestCase
         ]);
 
         $this->actingAs($felo)
-            ->get("/activity-applications/{$application->id}/students?role=Participant")
+            ->get("/activity-applications/{$application->id}/students?role=Participant&search=Participant")
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('ActivityApplicationStudents')
+                ->component('Staff/ActivityApplicationStudents')
                 ->where('application.activity_name', 'My Activity')
                 ->where('selectedRole', 'Participant')
+                ->where('selectedSearch', 'Participant')
                 ->where('roleCounts.MT', 1)
                 ->where('roleCounts.Participant', 1)
                 ->has('participations.data', 1)
@@ -171,9 +185,36 @@ class ActivityApplicationTest extends TestCase
         $this->get('/admin')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Admin')
+                ->component('Admin/ActivityReview')
                 ->has('applications', 1)
                 ->where('applications.0.activity_name', 'Application for Admin'));
+    }
+
+    public function test_admin_can_view_and_download_paperwork_documents(): void
+    {
+        Storage::fake('local');
+        $application = ActivityApplication::create([
+            'activity_name' => 'Application with paperwork',
+            'status' => 'pending',
+        ]);
+        $filePath = 'activity-proposals/approval.pdf';
+        Storage::disk('local')->put($filePath, '%PDF-1.4 test document');
+        $document = $application->paperworkDocuments()->create([
+            'original_name' => 'approval.pdf',
+            'file_path' => $filePath,
+        ]);
+
+        $downloadUrl = route('admin.activity-applications.document-file', [
+            'application' => $application->id,
+            'document' => $document->id,
+        ]);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('applications.0.paperwork_files.0.url', $downloadUrl));
+
+        $this->get($downloadUrl)->assertOk();
     }
 
     public function test_valid_application_is_saved_and_submitted_for_approval(): void

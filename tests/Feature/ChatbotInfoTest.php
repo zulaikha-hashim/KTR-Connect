@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ChatbotInfo;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -11,12 +12,19 @@ class ChatbotInfoTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+    }
+
     public function test_admin_initializes_chatbot_record_when_none_exists(): void
     {
         $this->get('/admin?modal=chatbot')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Admin')
+                ->component('Admin/ActivityReview')
                 ->where('showChatbot', true)
                 ->where('chatbot.content_id', 'INFO-KTR-001')
                 ->where('chatbot.status', 'not deployed'));
@@ -55,7 +63,7 @@ class ChatbotInfoTest extends TestCase
         $this->get(route('admin', ['modal' => 'chatbot']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Admin')
+                ->component('Admin/ActivityReview')
                 ->where('showChatbot', true)
                 ->where('successMessage', 'Saved Successfully'));
     }

@@ -1,6 +1,7 @@
 import { Head, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import AppLayout from '../../Components/AppLayout';
+import DataTablePagination, { useDataTablePagination } from '../../Components/DataTablePagination';
 import RoomDetailsDialog from '../../Components/Hostel/RoomDetailsDialog';
 import BedStatusBadge from '../../Components/Hostel/BedStatusBadge';
 import ManageAvailabilityDialog from '../../Components/Hostel/ManageAvailabilityDialog';
@@ -9,11 +10,6 @@ const categoryLabels = {
   single_standard: 'Single Standard',
   single_attached_bathroom: 'Single with Attached Bathroom',
   double_sharing: 'Double Sharing',
-};
-
-const profile = {
-  name: 'Admin Interface Preview',
-  description: 'Local development',
 };
 
 const controlClass =
@@ -100,7 +96,7 @@ export default function AdminInventory({
 
   const query = search.trim().toLowerCase();
 
-  const visibleRooms = rooms.filter((room) => (
+  const visibleRooms = useMemo(() => rooms.filter((room) => (
     (!query || room.room_number.toLowerCase().includes(query))
     && (zone === 'all' || room.block.residential_zone === zone)
     && (block === 'all' || String(room.block.id) === block)
@@ -112,7 +108,11 @@ export default function AdminInventory({
         (bed) => bed.availability_status === bedStatus
       )
     )
-  ));
+  )), [rooms, query, zone, block, floor, category, bedStatus]);
+  const roomPagination = useDataTablePagination(
+    visibleRooms,
+    JSON.stringify([search, zone, block, floor, category, bedStatus]),
+  );
 
   const visibleBedRecords = visibleRooms.flatMap(
     (room) => room.beds
@@ -151,14 +151,7 @@ export default function AdminInventory({
   }
 
   return (
-    <AppLayout
-      profile={profile}
-      sessionLabel={
-        selectedSession
-            ? `Academic Session: ${selectedSession.name}`
-            : 'No academic session configured'
-      }
-    >
+    <AppLayout>
       <Head title="Admin Hostel Inventory" />
 
       <div className="mx-auto max-w-[1600px] py-6">
@@ -430,7 +423,7 @@ export default function AdminInventory({
               </thead>
 
               <tbody className="divide-y divide-slate-100">
-                {visibleRooms.map((room) => (
+                {roomPagination.pageItems.map((room) => (
                   <tr key={room.id} className="hover:bg-slate-50">
                     <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-900">
                       {room.room_number}
@@ -532,6 +525,7 @@ export default function AdminInventory({
           >
             Showing {visibleRooms.length} of {rooms.length} loaded rooms
           </footer>
+          <DataTablePagination {...roomPagination} />
         </section>
 
         <RoomDetailsDialog

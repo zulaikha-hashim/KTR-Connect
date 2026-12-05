@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\ActivityApplication;
+use App\Models\ActivityParticipation;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +14,13 @@ use Tests\TestCase;
 class StudentParticipationUploadTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+    }
 
     public function test_upload_page_lists_only_approved_applications_with_a_session(): void
     {
@@ -25,10 +34,63 @@ class StudentParticipationUploadTest extends TestCase
         $this->get('/admin/students/upload')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('UploadStudentName')
+                ->component('Admin/UploadStudentName')
                 ->has('approvedApplications', 1)
                 ->where('approvedApplications.0.id', $approved->id)
                 ->where('approvedApplications.0.google_sheet_url', 'https://docs.google.com/spreadsheets/d/activity-sheet/edit'));
+    }
+
+    public function test_staff_can_upload_student_data_only_for_their_own_activities(): void
+    {
+        $staff = User::factory()->create(['role' => 'staff']);
+        $owned = $this->makeActivityApplication('approved', 'Owned Activity');
+        $owned->update(['felo_id' => $staff->id]);
+        $this->makeActivityApplication('approved', 'Another Staff Activity');
+
+        $this->actingAs($staff)
+            ->get('/admin/students/upload')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/UploadStudentName')
+                ->has('approvedApplications', 1)
+                ->where('approvedApplications.0.id', $owned->id));
+
+        $this->actingAs($staff)
+            ->post('/admin/students/upload/preview', [
+                'academic_year' => '2026/2027',
+                'semester' => 1,
+                'activity_application_id' => ActivityApplication::query()
+                    ->where('activity_name', 'Another Staff Activity')
+                    ->value('id'),
+                'merit_allocation' => 12,
+                'role' => 'Participant',
+                'csv_file' => UploadedFile::fake()->createWithContent(
+                    'students.csv',
+                    "student_id,name,ic_number,phone_number,faculty\nA23CS0001,Sample Student,000000-00-0000,0123456789,Computing\n",
+                ),
+            ])
+            ->assertSessionHasErrors('activity_application_id');
+    }
+
+    public function test_staff_cannot_update_participation_for_another_staff_members_activity(): void
+    {
+        $owner = User::factory()->create(['role' => 'staff']);
+        $staff = User::factory()->create(['role' => 'staff']);
+        $application = $this->makeActivityApplication('approved', 'Private Activity');
+        $application->update(['felo_id' => $owner->id]);
+        $participation = ActivityParticipation::create([
+            'activity_application_id' => $application->id,
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'student_id' => 'A23CS0001',
+            'student_name' => 'Sample Student',
+            'role' => 'Participant',
+            'merit_allocation' => 12,
+        ]);
+
+        $this->actingAs($staff)
+            ->patch("/admin/students/{$participation->id}", [])
+            ->assertForbidden();
     }
 
     public function test_csv_upload_stores_student_data_and_merit_for_the_approved_activity(): void

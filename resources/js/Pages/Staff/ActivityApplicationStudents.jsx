@@ -1,11 +1,7 @@
-import { Link } from '@inertiajs/react';
-import AppLayout from '../Components/AppLayout';
-import GenderBadge from '../Components/GenderBadge';
-
-const staffProfile = {
-  name: 'Muhammad Afiq',
-  description: 'A23CS0120 • Block TR-B04',
-};
+import { Link, router } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
+import AppLayout from '../../Components/AppLayout';
+import GenderBadge from '../../Components/GenderBadge';
 
 const roles = ['MT', 'Crew', 'Participant', 'Volunteers'];
 const organizations = {
@@ -21,15 +17,37 @@ export default function ActivityApplicationStudents({
   participations = { data: [], links: [] },
   roleCounts = {},
   selectedRole = null,
+  selectedSearch = '',
 }) {
-  const roleFilterHref = (role) => {
-    const base = `/activity-applications/${application.id}/students`;
-    return role ? `${base}?role=${encodeURIComponent(role)}` : base;
+  const [search, setSearch] = useState(selectedSearch);
+  const studentsUrl = `/activity-applications/${application.id}/students`;
+  const queryString = (role, searchTerm) => {
+    const params = new URLSearchParams();
+    if (role) params.set('role', role);
+    if (searchTerm) params.set('search', searchTerm);
+    return params.toString();
   };
-  const csvDownloadHref = `/activity-applications/${application.id}/students/csv${selectedRole ? `?role=${encodeURIComponent(selectedRole)}` : ''}`;
+  const roleFilterHref = (role) => {
+    const query = queryString(role, selectedSearch);
+    return query ? `${studentsUrl}?${query}` : studentsUrl;
+  };
+  const csvQuery = queryString(selectedRole, selectedSearch);
+  const csvDownloadHref = `/activity-applications/${application.id}/students/csv${csvQuery ? `?${csvQuery}` : ''}`;
+
+  useEffect(() => {
+    setSearch(selectedSearch);
+  }, [selectedSearch]);
+
+  const applySearch = (event) => {
+    event.preventDefault();
+    const query = {};
+    if (selectedRole) query.role = selectedRole;
+    if (search.trim()) query.search = search.trim();
+    router.get(studentsUrl, query, { preserveScroll: true, replace: true });
+  };
 
   return (
-    <AppLayout profile={staffProfile}>
+    <AppLayout>
       <div className="flex w-full flex-col gap-space-lg">
         <Link
           href="/"
@@ -91,6 +109,35 @@ export default function ActivityApplicationStudents({
                   </Link>
                 ))}
               </div>
+              <form className="flex flex-wrap items-center gap-2" onSubmit={applySearch}>
+                <input
+                  aria-label="Search student records"
+                  className="h-9 rounded-lg bg-surface-container-low px-3 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none"
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search students..."
+                  type="search"
+                  value={search}
+                />
+                <button
+                  className="rounded-lg bg-surface-container px-3 py-2 font-label-sm text-label-sm text-secondary hover:bg-surface-variant"
+                  type="submit"
+                >
+                  Search
+                </button>
+                {selectedSearch && (
+                  <button
+                    className="rounded-lg px-3 py-2 font-label-sm text-label-sm text-secondary hover:bg-surface-container"
+                    onClick={() => {
+                      setSearch('');
+                      const query = selectedRole ? { role: selectedRole } : {};
+                      router.get(studentsUrl, query, { preserveScroll: true, replace: true });
+                    }}
+                    type="button"
+                  >
+                    Clear
+                  </button>
+                )}
+              </form>
             </div>
           </div>
 

@@ -40,7 +40,7 @@ class BusScheduleController extends Controller
 
         $schedule = $scheduleQuery->first();
 
-        return Inertia::render('BusSchedule', [
+        return Inertia::render('Admin/BusSchedule', [
             'schedule' => $schedule ? [
                 'id' => $schedule->id,
                 'title' => $schedule->title,

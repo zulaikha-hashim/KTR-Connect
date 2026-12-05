@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
-import AppLayout from '../Components/AppLayout';
+import AppLayout from '../../Components/AppLayout';
+import DataTablePagination, { useDataTablePagination } from '../../Components/DataTablePagination';
 
-const navigationSections = [
-  { title: 'Felo & Staff Operations', items: [
-    { label: 'Record Participation (CSV/Excel)', icon: 'table_view', path: 'participation-records', href: '/staff/participation-records', active: true },
-    { label: 'Activity Review & Approvals', icon: 'fact_check', path: 'activity-reviews-and-approvals', href: '/admin' },
-  ] },
-];
-const roles = [{ label: 'Staff', active: true }];
-const profile = { name: 'KTR Staff', description: 'Participation Records' };
 const files = {
   participation: [
     { label: 'CSV Template', href: '/templates/participation_template.csv' },
@@ -197,7 +190,17 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
   const [deletingNow, setDeletingNow] = useState(false);
   const [deletingBatch, setDeletingBatch] = useState(null);
   const [batchConfirmation, setBatchConfirmation] = useState('');
+  const [batchSearch, setBatchSearch] = useState('');
   const selected = sessions.find((s) => Number(s.id) === Number(selectedSession));
+  const filteredBatches = batches.filter((batch) => (
+    `${batch.original_filename} ${batch.activity_name} ${batch.activity_date} ${batch.type}`
+      .toLowerCase()
+      .includes(batchSearch.trim().toLowerCase())
+  ));
+  const batchPagination = useDataTablePagination(
+    filteredBatches,
+    JSON.stringify([batchSearch, selectedSession]),
+  );
 
   const getFilter = (kind) => ({ ...defaultFilter, ...(filters[kind] || {}) });
   const filterQuery = (kind, newFilter) => {
@@ -279,7 +282,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
     });
   };
 
-  return <AppLayout navigationSections={navigationSections} roles={roles} profile={profile} sessionLabel={`Academic Session: ${selected?.name || 'Select session'}`}>
+  return <AppLayout>
     <div className="mx-auto w-full max-w-[1500px] pb-space-xl">
       <header className="border-b border-surface-container py-space-lg">
         <p className="text-sm font-semibold uppercase tracking-wider text-primary">Felo & Staff Operations</p>
@@ -313,7 +316,28 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
         <UploadBox key={`committee-${selectedSession}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} />
       </div>
       <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
-        <h2 className="font-headline-sm font-bold text-on-surface">Uploaded Activity Files ({batches.length})</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-headline-sm font-bold text-on-surface">Uploaded Activity Files ({filteredBatches.length})</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Search uploaded activity files"
+              className="rounded-lg border border-surface-container bg-surface-container-low p-2 text-on-surface"
+              onChange={(event) => setBatchSearch(event.target.value)}
+              placeholder="Search files or activities..."
+              type="search"
+              value={batchSearch}
+            />
+            {batchSearch && (
+              <button
+                className="rounded-lg bg-surface-container-low px-3 py-2 font-semibold text-primary"
+                onClick={() => setBatchSearch('')}
+                type="button"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
         <p className="mt-2 text-sm text-on-surface-variant">
           Each upload is tracked separately. Delete File Records removes only student rows first imported from that file.
           Files uploaded before this feature was installed are shown as Legacy records and have no original file history.
@@ -324,7 +348,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
               {['File / Activity', 'Category', 'Activity Date', 'Remaining Records', 'Uploaded', 'Actions'].map((h) => <th className="p-3" key={h}>{h}</th>)}
             </tr></thead>
             <tbody>
-              {batches.map((b) => <tr key={b.id} className="border-b border-surface-container">
+              {batchPagination.pageItems.map((b) => <tr key={b.id} className="border-b border-surface-container">
                 <td className="p-3"><p className="break-all font-semibold">{b.original_filename}</p><p>{b.activity_name}</p></td>
                 <td className="p-3">{b.type === 'committee' ? 'Committee' : 'Participation'}</td>
                 <td className="p-3">{b.activity_date}</td>
@@ -337,8 +361,9 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
               </tr>)}
             </tbody>
           </table>
-          {batches.length === 0 && <p className="p-6 text-center text-secondary">No tracked uploads for this session yet.</p>}
+          {filteredBatches.length === 0 && <p className="p-6 text-center text-secondary">{batches.length === 0 ? 'No tracked uploads for this session yet.' : 'No files match this search.'}</p>}
         </div>
+        <DataTablePagination {...batchPagination} />
       </section>
       <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2">

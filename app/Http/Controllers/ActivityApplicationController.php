@@ -7,6 +7,7 @@ use App\Mail\ActivityApplicationDecision;
 use App\Models\ActivityApplication;
 use App\Models\ActivityApplicationDocument;
 use App\Models\ActivityParticipation;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -120,8 +121,10 @@ class ActivityApplicationController extends Controller
         $this->authorizeOwner($request, $application);
         $validated = $request->validate([
             'role' => ['nullable', Rule::in(self::PARTICIPATION_ROLES)],
+            'search' => ['nullable', 'string', 'max:100'],
         ]);
         $role = $validated['role'] ?? null;
+        $search = trim($validated['search'] ?? '');
 
         $roleCounts = ActivityParticipation::query()
             ->where('activity_application_id', $application->id)
@@ -129,7 +132,7 @@ class ActivityApplicationController extends Controller
             ->groupBy('role')
             ->pluck('aggregate', 'role');
 
-        return Inertia::render('ActivityApplicationStudents', [
+        return Inertia::render('Staff/ActivityApplicationStudents', [
             'application' => $application->only([
                 'id',
                 'activity_name',
@@ -138,13 +141,15 @@ class ActivityApplicationController extends Controller
                 'semester',
             ]),
             'selectedRole' => $role,
+            'selectedSearch' => $search,
             'roleCounts' => collect(self::PARTICIPATION_ROLES)
                 ->mapWithKeys(fn (string $studentRole) => [$studentRole => (int) ($roleCounts[$studentRole] ?? 0)]),
             'participations' => ActivityParticipation::query()
                 ->where('activity_application_id', $application->id)
                 ->when($role, fn ($query) => $query->where('role', $role))
+                ->when($search !== '', fn (Builder $query) => $this->filterStudentSearch($query, $search))
                 ->orderBy('student_name')
-                ->paginate(15)
+                ->paginate(10)
                 ->withQueryString(),
         ]);
     }
@@ -154,10 +159,13 @@ class ActivityApplicationController extends Controller
         $this->authorizeOwner($request, $application);
         $validated = $request->validate([
             'role' => ['nullable', Rule::in(self::PARTICIPATION_ROLES)],
+            'search' => ['nullable', 'string', 'max:100'],
         ]);
+        $search = trim($validated['search'] ?? '');
         $query = ActivityParticipation::query()
             ->where('activity_application_id', $application->id)
             ->when($validated['role'] ?? null, fn ($query, $role) => $query->where('role', $role))
+            ->when($search !== '', fn (Builder $query) => $this->filterStudentSearch($query, $search))
             ->orderBy('student_name');
         $filename = Str::slug($application->activity_name ?: 'activity') . '-students.csv';
 
@@ -220,6 +228,21 @@ class ActivityApplicationController extends Controller
 
             fclose($stream);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function filterStudentSearch(Builder $query, string $search): Builder
+    {
+        $pattern = '%' . addcslashes($search, '%_\\') . '%';
+
+        return $query->where(fn (Builder $query) => $query
+            ->where('student_name', 'like', $pattern)
+            ->orWhere('student_id', 'like', $pattern)
+            ->orWhere('gender', 'like', $pattern)
+            ->orWhere('ic_number', 'like', $pattern)
+            ->orWhere('phone_number', 'like', $pattern)
+            ->orWhere('faculty', 'like', $pattern)
+            ->orWhere('current_college', 'like', $pattern)
+            ->orWhere('role', 'like', $pattern));
     }
 
     public function review(Request $request, ActivityApplication $application): RedirectResponse

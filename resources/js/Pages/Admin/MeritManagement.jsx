@@ -1,55 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Head, useForm } from '@inertiajs/react';
 import AppLayout from '../../Components/AppLayout';
-
-const adminNavigation = [
-    {
-        title: 'COLLEGIATE ADMINISTRATION',
-        items: [
-            {
-                label: 'Admin Analytics Dashboard',
-                icon: 'dashboard',
-                href: '/admin',
-            },
-            {
-                label: 'Activity Review & Approvals',
-                icon: 'task_alt',
-                href: '/admin',
-            },
-            {
-                label: 'Support & External Links',
-                icon: 'link',
-                href: '/admin/support',
-            },
-        ],
-    },
-    {
-        title: 'MASTER DATA MANAGEMENT',
-        items: [
-            {
-                label: 'Roles Management',
-                icon: 'badge',
-                href: '#',
-            },
-            {
-                label: 'Status Management',
-                icon: 'toggle_on',
-                href: '#',
-            },
-            {
-                label: 'Merit Management',
-                icon: 'military_tech',
-                href: '/admin/master-data/merit',
-                active: true,
-            },
-        ],
-    },
-];
-
-const adminProfile = {
-    name: 'En. Razak',
-    description: 'Collegiate Administrator / Staff',
-};
+import DataTablePagination, { useDataTablePagination } from '../../Components/DataTablePagination';
 
 export default function MeritManagement({ meritTypes = [] }) {
     const [editingItem, setEditingItem] = useState(null);
@@ -93,6 +45,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                 item.badge_color.toLowerCase().includes(q)
         );
     }, [meritTypes, searchQuery]);
+    const meritPagination = useDataTablePagination(filteredMeritTypes, searchQuery);
 
     const handleColorChange = (color) => {
         setData((prev) => ({
@@ -168,11 +121,7 @@ export default function MeritManagement({ meritTypes = [] }) {
     };
 
     return (
-        <AppLayout
-            navigationSections={adminNavigation}
-            profile={adminProfile}
-            sessionLabel="Academic Session: Sem 1, 2026/2027"
-        >
+        <AppLayout>
             <Head title="Merit Management — Master Data" />
 
             <div className="mx-auto w-full max-w-[1600px] p-6 space-y-6">
@@ -367,7 +316,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                                         </td>
                                     </tr>
                                 ) : (
-                                    filteredMeritTypes.map((item, idx) => {
+                                    meritPagination.pageItems.map((item, idx) => {
                                         const isRed = item.badge_color === 'red';
                                         return (
                                             <tr
@@ -375,7 +324,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                                                 className="hover:bg-slate-50/80 transition-colors"
                                             >
                                                 <td className="py-3.5 px-4 text-xs text-slate-500">
-                                                    {idx + 1}
+                                                    {meritPagination.startItem + idx}
                                                 </td>
                                                 <td className="py-3.5 px-4 font-mono text-xs font-semibold text-slate-800">
                                                     {item.code}
@@ -450,6 +399,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                             </tbody>
                         </table>
                     </div>
+                    <DataTablePagination {...meritPagination} />
                 </div>
             </div>
 

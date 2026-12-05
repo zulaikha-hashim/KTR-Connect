@@ -1,116 +1,8 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
-import AppLayout from '../Components/AppLayout';
-import Chatbot from './Chatbot';
-
-const adminNavigation = [
-  {
-    title: 'Hostel Management',
-    items: [
-      {
-        label: 'Room Inventory',
-        icon: 'meeting_room',
-        path: 'admin-hostel-rooms',
-        href: '/admin/hostel/rooms',
-      },
-    ],
-  },
-  {
-    title: 'Student Resident',
-    items: [
-      {
-        label: 'Merit & Room Eligibility',
-        icon: 'verified',
-        path: 'student-merit-and-room-eligibility',
-        href: '#',
-      },
-      {
-        label: 'Activity Directory & Details',
-        icon: 'event_available',
-        path: 'student-activity-directory',
-        href: '#',
-      },
-    ],
-  },
-  {
-    title: 'Felo & Staff Operations',
-    items: [
-      {
-        label: 'Manage Activities & Proposal',
-        icon: 'post_add',
-        path: 'manage-activities-and-proposals',
-        href: '/',
-      },
-      {
-        label: 'Record Participation (CSV/Excel)',
-        icon: 'upload_file',
-        path: 'record-participation-upload',
-        href: '#',
-      },
-      {
-        label: 'Merit Status Reports',
-        icon: 'summarize',
-        path: 'staff-merit-analytics-reports',
-        href: '#',
-      },
-    ],
-  },
-  {
-    title: 'Collegiate Administration',
-    items: [
-      {
-        label: 'Admin Analytics Dashboard',
-        icon: 'dashboard',
-        path: 'collegiate-admin-dashboard',
-        href: '/admin',
-      },
-      {
-        label: 'Activity Review & Approvals',
-        icon: 'fact_check',
-        path: 'activity-reviews-and-approvals',
-        href: '/admin',
-        active: true,
-      },
-      {
-        label: 'Update Chatbot Information',
-        icon: 'smart_toy',
-        path: 'update-chatbot-information',
-        href: '/admin?modal=chatbot',
-      },
-      {
-        label: 'Support & External Links',
-        icon: 'link',
-        path: 'admin-support',
-        href: '/admin/support',
-      },
-    ],
-  },
-  {
-    title: 'Master Data Management',
-    items: [
-      {
-        label: 'Roles Management',
-        icon: 'badge',
-        href: '#',
-      },
-      {
-        label: 'Status Management',
-        icon: 'toggle_on',
-        href: '#',
-      },
-      {
-        label: 'Merit Management',
-        icon: 'military_tech',
-        href: '/admin/master-data/merit',
-      },
-    ],
-  },
-];
-
-const adminProfile = {
-  name: 'Admin Name',
-  description: 'Administrator',
-};
+import AppLayout from '../../Components/AppLayout';
+import Chatbot from '../Chatbot';
+import DataTablePagination, { useDataTablePagination } from '../../Components/DataTablePagination';
 
 const organizationNames = {
   jkm_sports: 'JKM Biro Sukan & Rekreasi',
@@ -232,6 +124,10 @@ export default function Admin({
       return matchesStatus && matchesSearch;
     });
   }, [activeFilter, applications, search]);
+  const applicationPagination = useDataTablePagination(
+    visibleApplications,
+    JSON.stringify([activeFilter, search]),
+  );
 
   useEffect(() => {
     const isModalOpen = isRejectModalOpen || detailsApplication || deleteApplication;
@@ -330,10 +226,7 @@ export default function Admin({
   };
 
   return (
-    <AppLayout
-      profile={adminProfile}
-      sessionLabel="Academic Session: Sem 1, 2026/2027"
-    >
+    <AppLayout>
       {showChatbot ? (
         <Chatbot chatbot={chatbot} chatbotLogs={chatbotLogs} successMessage={successMessage} />
       ) : (
@@ -533,7 +426,7 @@ export default function Admin({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container text-body-md">
-                  {visibleApplications.map((application) => (
+                  {applicationPagination.pageItems.map((application) => (
                     <tr
                       className={`transition-colors hover:bg-surface-container-low/50 ${application.id === selectedId ? 'bg-surface-container-low/50' : ''}`}
                       key={application.id}
@@ -591,6 +484,7 @@ export default function Admin({
                 </tbody>
               </table>
             </div>
+            <DataTablePagination {...applicationPagination} />
           </section>
         </div>
       </div>

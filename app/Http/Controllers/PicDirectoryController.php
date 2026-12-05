@@ -37,7 +37,7 @@ class PicDirectoryController extends Controller
 
         $personnel = $query->get();
 
-        return Inertia::render('PicDirectoryManagement', [
+        return Inertia::render('Admin/PicDirectoryManagement', [
             'personnel' => $personnel->map(
                 fn ($person) => $this->formatPerson($person)
             )->values()->all(),

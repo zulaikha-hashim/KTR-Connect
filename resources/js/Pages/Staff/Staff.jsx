@@ -1,67 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from '@inertiajs/react';
-import AppLayout from '../Components/AppLayout';
-
-const staffNavigation = [
-  {
-    title: 'Student Resident',
-    items: [
-      { label: 'Merit & Room Eligibility', icon: 'verified', path: 'student-merit-and-room-eligibility', href: '#' },
-      { label: 'Activity Directory & Details', icon: 'event_available', path: 'student-activity-directory', href: '#' },
-    ],
-  },
-  {
-    title: 'Felo & Staff Operations',
-    items: [
-      { label: 'Manage Activities', icon: 'post_add', path: 'manage-activities-and-proposals', href: '/', active: true },
-      {
-        label: 'Record Participation (CSV/Excel)',
-        icon: 'table_view',
-        path: 'participation-records',
-        href: '/staff/participation-records',
-      },
-      { label: 'Merit Status Reports', icon: 'summarize', path: 'staff-merit-analytics-reports', href: '#' },
-    ],
-  },
-  {
-    title: 'Collegiate Administration',
-    items: [
-      {
-      label: 'Activity Review & Approvals',
-      icon: 'fact_check',
-      path: 'activity-reviews-and-approvals',
-      href: '/admin',
-      },
-      {
-        label: 'PIC Directory Management',
-        icon: 'contacts',
-        path: 'pic-directory-management',
-        href: '/admin/pic-directory',
-        active: false,
-      },
-      {
-      label: 'Upload / Update Bus Schedule',
-      icon: 'upload_file',
-      path: 'bus-schedule',
-      href: '/admin/bus-schedule',
-    },
-
-    ],
-  },
-  {
-    title: 'Master Data Management',
-    items: [
-      { label: 'Roles Management', icon: 'badge', href: '#' },
-      { label: 'Status Management', icon: 'toggle_on', href: '#' },
-      { label: 'Merit Management', icon: 'military_tech', href: '/admin/master-data/merit' },
-    ],
-  },
-];
-
-const staffProfile = {
-  name: 'Muhammad Afiq',
-  description: 'A23CS0120 • Block TR-B04',
-};
+import AppLayout from '../../Components/AppLayout';
+import DataTablePagination, { useDataTablePagination } from '../../Components/DataTablePagination';
 
 const filters = [
   { value: 'all', label: 'All' },
@@ -151,6 +91,10 @@ export default function Staff({ applications = [] }) {
       return matchesStatus && (!query || searchableText.includes(query));
     });
   }, [activeFilter, applications, search]);
+  const applicationPagination = useDataTablePagination(
+    filteredApplications,
+    JSON.stringify([activeFilter, search]),
+  );
 
   const countByStatus = (status) =>
     status === 'all'
@@ -214,11 +158,7 @@ export default function Staff({ applications = [] }) {
     }`;
 
   return (
-    <AppLayout
-      navigationSections={staffNavigation}
-      profile={staffProfile}
-      sessionLabel="Academic Session: Sem 1, 2026/2027"
-    >
+    <AppLayout>
       <div className="flex w-full flex-col">
         {toast && (
           <div className="mb-space-lg flex items-center justify-between rounded-xl bg-tertiary p-space-md text-on-tertiary shadow-md" role="status" aria-live="polite">
@@ -312,7 +252,7 @@ export default function Staff({ applications = [] }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container text-body-md">
-                  {filteredApplications.map((application) => (
+                  {applicationPagination.pageItems.map((application) => (
                     <tr key={application.id} className="transition-colors hover:bg-surface-container-low/50">
                       <td className="px-space-lg py-4">
                         <div className="font-label-lg text-label-lg text-on-surface">{application.activity_name || 'Untitled draft'}</div>
@@ -356,6 +296,7 @@ export default function Staff({ applications = [] }) {
                 </tbody>
               </table>
             </div>
+            <DataTablePagination {...applicationPagination} />
           </div>
         </section>
       </div>

@@ -1,39 +1,7 @@
 import { useRef, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
-import AppLayout from '../Components/AppLayout';
+import AppLayout from '../../Components/AppLayout';
 
-const navigationSections = [
-  {
-    title: 'Collegiate Administration',
-    items: [
-      {
-        label: 'Activity Review & Approvals',
-        icon: 'fact_check',
-        path: 'activity-reviews-and-approvals',
-        href: '/admin',
-      },
-      {
-        label: 'PIC Directory Management',
-        icon: 'contacts',
-        path: 'pic-directory-management',
-        href: '/admin/pic-directory',
-      },
-      {
-        label: 'Upload / Update Bus Schedule',
-        icon: 'upload_file',
-        path: 'bus-schedule',
-        href: '/admin/bus-schedule',
-        active: true,
-      },
-    ],
-  },
-];
-
-const roles = [{ label: 'Admin: En. Razak', active: true }];
-const profile = {
-  name: 'En. Razak',
-  description: 'Collegiate Administrator',
-};
 const MAX_SIZE = 10 * 1024 * 1024;
 
 function Icon({ children }) {
@@ -124,12 +92,7 @@ export default function BusSchedule({
   };
 
   return (
-    <AppLayout
-      navigationSections={navigationSections}
-      roles={roles}
-      profile={profile}
-      sessionLabel={`Academic Session: ${chosenSession?.name ?? 'Not selected'}`}
-    >
+    <AppLayout>
       <div className="mx-auto w-full max-w-[1400px] pb-space-xl">
         <header className="border-b border-surface-container py-space-lg">
           <p className="font-label-sm font-semibold uppercase tracking-wider text-primary">

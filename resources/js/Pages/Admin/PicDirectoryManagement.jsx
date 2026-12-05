@@ -1,42 +1,7 @@
 import { useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
-import AppLayout from '../Components/AppLayout';
-
-const navigationSections = [
-  {
-    title: 'Collegiate Administration',
-    items: [
-      {
-        label: 'PIC Directory Management',
-        icon: 'contacts',
-        path: 'pic-directory-management',
-        href: '/admin/pic-directory',
-        active: true,
-      },
-      {
-        label: 'Activity Review & Approvals',
-        icon: 'fact_check',
-        path: 'activity-reviews-and-approvals',
-        href: '/admin',
-      },
-      {
-        label: 'Upload / Update Bus Schedule',
-        icon: 'upload_file',
-        path: 'bus-schedule',
-        href: '/admin/bus-schedule',
-      },
-    ],
-  },
-];
-
-const roles = [
-  { label: 'Admin: En. Razak', active: true },
-];
-
-const profile = {
-  name: 'En. Razak',
-  description: 'Collegiate Administrator',
-};
+import AppLayout from '../../Components/AppLayout';
+import DataTablePagination, { useDataTablePagination } from '../../Components/DataTablePagination';
 
 function Icon({ children }) {
   return (
@@ -95,6 +60,10 @@ export default function PicDirectoryManagement({
     `${person.name} ${person.email} ${person.role}`
       .toLowerCase()
       .includes(search.toLowerCase())
+  );
+  const personnelPagination = useDataTablePagination(
+    filteredPersonnel,
+    JSON.stringify([search, selectedSession]),
   );
 
   const closeModal = () => {
@@ -174,12 +143,7 @@ export default function PicDirectoryManagement({
   };
 
   return (
-    <AppLayout
-      navigationSections={navigationSections}
-      roles={roles}
-      profile={profile}
-      sessionLabel={`Academic Session: ${currentSession?.name ?? 'Not configured'}`} 
-    >
+    <AppLayout>
       <div className="mx-auto w-full max-w-[1500px] pb-space-xl">
 
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-surface-container py-space-lg">
@@ -272,7 +236,7 @@ export default function PicDirectoryManagement({
               </thead>
 
               <tbody>
-                {filteredPersonnel.map((person) => (
+                {personnelPagination.pageItems.map((person) => (
                   <tr
                     key={person.id}
                     className="border-b border-surface-container"
@@ -335,6 +299,7 @@ export default function PicDirectoryManagement({
               </p>
             )}
           </div>
+          <DataTablePagination {...personnelPagination} />
         </section>
       </div>
 

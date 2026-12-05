@@ -1,12 +1,7 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import AppLayout from '../Components/AppLayout';
-import GenderBadge from '../Components/GenderBadge';
-
-const adminProfile = {
-  name: 'En. Razak',
-  description: 'Collegiate Administrator',
-};
+import AppLayout from '../../Components/AppLayout';
+import GenderBadge from '../../Components/GenderBadge';
 
 const requiredStudentFields = [
   ['student_id', 'No. Matrix'],
@@ -70,6 +65,7 @@ export default function UploadStudentName({
   const [isLoadingParticipations, setIsLoadingParticipations] = useState(false);
   const [studentPreview, setStudentPreview] = useState(studentPreviewFromServer);
   const [previewPage, setPreviewPage] = useState(1);
+  const [previewSearch, setPreviewSearch] = useState('');
   const previewSectionRef = useRef(null);
   const shouldScrollToPreview = useRef(false);
   const initialSession = sessions.find(({ key }) => key === selectedSessionFromServer);
@@ -101,11 +97,31 @@ export default function UploadStudentName({
     ? participations.total ?? 0
     : 0;
   const previewRows = studentPreview?.rows ?? [];
-  const previewPageCount = Math.ceil(previewRows.length / previewPageSize);
-  const visiblePreviewRows = previewRows.slice(
+  const filteredPreviewRows = useMemo(() => {
+    const query = previewSearch.trim().toLowerCase();
+    if (!query) return previewRows;
+
+    return previewRows.filter((student) => [
+      student.student_name,
+      student.student_id,
+      student.gender,
+      student.ic_number,
+      student.phone_number,
+      student.faculty,
+      student.current_college,
+      student.student_email,
+      student.role,
+    ].join(' ').toLowerCase().includes(query));
+  }, [previewRows, previewSearch]);
+  const previewPageCount = Math.max(1, Math.ceil(filteredPreviewRows.length / previewPageSize));
+  const visiblePreviewRows = filteredPreviewRows.slice(
     (previewPage - 1) * previewPageSize,
     previewPage * previewPageSize,
   );
+
+  useEffect(() => {
+    setPreviewPage(1);
+  }, [previewSearch]);
 
   useEffect(() => {
     const searchTerm = dataActivitySearch.trim();
@@ -185,6 +201,7 @@ export default function UploadStudentName({
         shouldScrollToPreview.current = true;
         setStudentPreview(page.props.studentPreview || null);
         setPreviewPage(1);
+        setPreviewSearch('');
       },
     });
   };
@@ -205,6 +222,7 @@ export default function UploadStudentName({
       onSuccess: () => {
         setStudentPreview(null);
         setPreviewPage(1);
+        setPreviewSearch('');
       },
     });
   };
@@ -268,7 +286,7 @@ export default function UploadStudentName({
   };
 
   return (
-    <AppLayout profile={adminProfile} sessionLabel="Academic Session: Sem 1, 2026/2027">
+    <AppLayout>
       <div className="flex w-full flex-col">
         {successMessage && (
           <div className="mb-space-lg flex items-center gap-space-md rounded-xl bg-tertiary p-space-md text-on-tertiary shadow-md" role="status" aria-live="polite">
@@ -516,6 +534,14 @@ export default function UploadStudentName({
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-space-sm">
+                <input
+                  aria-label="Filter preview student rows"
+                  className="h-9 rounded-lg bg-surface-container-low px-3 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none"
+                  onChange={(event) => setPreviewSearch(event.target.value)}
+                  placeholder="Filter CSV rows..."
+                  type="search"
+                  value={previewSearch}
+                />
                 {previewSheetUrl && (
                   <a
                     className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-label-sm text-label-sm font-semibold text-on-primary hover:bg-primary-container"
@@ -568,6 +594,13 @@ export default function UploadStudentName({
                       </tr>
                     );
                   })}
+                  {filteredPreviewRows.length === 0 && (
+                    <tr>
+                      <td className="px-space-lg py-10 text-center font-body-sm text-body-sm text-secondary" colSpan="9">
+                        No student rows match this filter.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -585,7 +618,7 @@ export default function UploadStudentName({
                     Previous
                   </button>
                   <span className="font-body-sm text-body-sm text-secondary">
-                    Showing {(previewPage - 1) * previewPageSize + 1}–{Math.min(previewPage * previewPageSize, previewRows.length)} of {previewRows.length}
+                    Showing {filteredPreviewRows.length ? (previewPage - 1) * previewPageSize + 1 : 0}–{Math.min(previewPage * previewPageSize, filteredPreviewRows.length)} of {filteredPreviewRows.length}
                   </span>
                   <button
                     type="button"

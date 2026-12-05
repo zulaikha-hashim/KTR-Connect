@@ -92,9 +92,9 @@ class StudentParticipationController extends Controller
             }
             $page = $type === 'participation' ? 'participation_page' : 'committee_page';
             $results[$type] = $query->orderBy($sort, $direction)->orderBy('id', $direction)
-                ->paginate(30, ['*'], $page)->withQueryString();
+                ->paginate(10, ['*'], $page)->withQueryString();
         }
-        return Inertia::render('StudentParticipation', [
+        return Inertia::render('Staff/StudentParticipation', [
             'sessions' => $sessions->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'is_current' => $s->is_current])->all(),
             'selectedSession' => $sessionId,
             'participations' => $results['participation'],

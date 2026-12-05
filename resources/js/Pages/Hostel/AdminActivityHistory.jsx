@@ -2,11 +2,6 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useEffect } from 'react';
 import AppLayout from '../../Components/AppLayout';
 
-const profile = {
-  name: 'Admin Interface Preview',
-  description: 'Local development',
-};
-
 const controlClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 ' +
   'text-sm text-slate-800 focus:outline-none focus:ring-2 ' +
@@ -91,14 +86,7 @@ export default function AdminActivityHistory({
   }
 
   return (
-    <AppLayout
-      profile={profile}
-      sessionLabel={
-        selectedSession
-          ? `History scope: ${selectedSession.name}`
-          : 'History scope: All academic sessions'
-      }
-    >
+    <AppLayout>
       <Head title="Hostel Activity History" />
 
       <div className="mx-auto max-w-[1600px] py-6">

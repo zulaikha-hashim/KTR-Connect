@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,17 @@ class StudentParticipationUploadController extends Controller
 {
     private const MAX_IMPORT_ROWS = 10000;
 
+    private function visibleApplications(Request $request): Builder
+    {
+        $applications = ActivityApplication::query();
+
+        if ($request->user()->role === 'staff') {
+            $applications->where('felo_id', $request->user()->getAuthIdentifier());
+        }
+
+        return $applications;
+    }
+
     public function create(Request $request): Response
     {
         $academicYear = $request->query('academic_year');
@@ -29,8 +41,8 @@ class StudentParticipationUploadController extends Controller
         $activitySearch = $request->query('activity_search', '');
         $activitySearch = is_string($activitySearch) ? trim($activitySearch) : '';
 
-        return Inertia::render('UploadStudentName', [
-            'approvedApplications' => ActivityApplication::query()
+        return Inertia::render('Admin/UploadStudentName', [
+            'approvedApplications' => $this->visibleApplications($request)
                 ->where('status', 'approved')
                 ->whereNotNull('academic_year')
                 ->whereNotNull('semester')
@@ -38,6 +50,7 @@ class StudentParticipationUploadController extends Controller
                 ->get(['id', 'activity_name', 'academic_year', 'semester', 'google_sheet_url']),
             'participations' => $validSession && $activitySearch !== '' && mb_strlen($activitySearch) <= 100
                 ? ActivityParticipation::query()
+                    ->whereIn('activity_application_id', $this->visibleApplications($request)->select('id'))
                     ->with('activityApplication:id,activity_name')
                     ->where('academic_year', $academicYear)
                     ->where('semester', $semester)
@@ -71,7 +84,7 @@ class StudentParticipationUploadController extends Controller
             'csv_file' => ['required', 'file', 'extensions:csv', 'max:10240'],
         ]);
 
-        $application = ActivityApplication::query()
+        $application = $this->visibleApplications($request)
             ->whereKey($validated['activity_application_id'])
             ->where('status', 'approved')
             ->where('academic_year', $validated['academic_year'])
@@ -125,7 +138,7 @@ class StudentParticipationUploadController extends Controller
             'rows.*.additional_data' => ['present', 'array'],
         ]);
 
-        $application = ActivityApplication::query()
+        $application = $this->visibleApplications($request)
             ->whereKey($validated['activity_application_id'])
             ->where('status', 'approved')
             ->where('academic_year', $validated['academic_year'])
@@ -230,6 +243,11 @@ class StudentParticipationUploadController extends Controller
 
     public function update(Request $request, ActivityParticipation $participation): RedirectResponse
     {
+        abort_unless(
+            $this->visibleApplications($request)->whereKey($participation->activity_application_id)->exists(),
+            403,
+        );
+
         $validated = $request->validate([
             'student_id' => [
                 'required',

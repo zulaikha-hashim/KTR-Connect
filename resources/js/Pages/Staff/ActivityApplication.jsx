@@ -1,13 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useForm } from '@inertiajs/react';
-import AppLayout from '../Components/AppLayout';
+import AppLayout from '../../Components/AppLayout';
 
-const VenueMap = lazy(() => import('../Components/VenueMap'));
-
-const staffProfile = {
-  name: 'Staff Name',
-  description: 'S250002',
-};
+const VenueMap = lazy(() => import('../../Components/VenueMap'));
 
 const filters = [
   { value: 'all', label: 'All' },
@@ -16,6 +11,8 @@ const filters = [
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
 ];
+
+const APPLICATIONS_PER_PAGE = 5;
 
 const organizations = {
   jkm_sports: 'JKM Biro Sukan & Rekreasi',
@@ -103,6 +100,7 @@ function FieldError({ message }) {
 
 export default function ActivityApplication({ applications = [] }) {
   const [activeFilter, setActiveFilter] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
   const [search, setSearch] = useState('');
   const [clubFilter, setClubFilter] = useState('');
   const [sessionFilter, setSessionFilter] = useState('');
@@ -217,10 +215,48 @@ export default function ActivityApplication({ applications = [] }) {
     });
   }, [activeFilter, applications, search, clubFilter, sessionFilter, dateFilter, directorFilter]);
 
+  const pageCount = Math.max(1, Math.ceil(filteredApplications.length / APPLICATIONS_PER_PAGE));
+  const paginatedApplications = useMemo(() => {
+    const start = (currentPage - 1) * APPLICATIONS_PER_PAGE;
+    return filteredApplications.slice(start, start + APPLICATIONS_PER_PAGE);
+  }, [currentPage, filteredApplications]);
+  const visiblePageStart = Math.max(1, Math.min(currentPage - 2, pageCount - 4));
+  const visiblePages = Array.from(
+    { length: Math.min(5, pageCount) },
+    (_, index) => visiblePageStart + index,
+  );
+  const firstVisibleApplication = filteredApplications.length
+    ? (currentPage - 1) * APPLICATIONS_PER_PAGE + 1
+    : 0;
+  const lastVisibleApplication = Math.min(
+    currentPage * APPLICATIONS_PER_PAGE,
+    filteredApplications.length,
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeFilter, search, clubFilter, sessionFilter, dateFilter, directorFilter]);
+
+  useEffect(() => {
+    setCurrentPage((page) => Math.min(page, pageCount));
+  }, [pageCount]);
+
   const countByStatus = (status) =>
     status === 'all'
       ? applications.length
       : applications.filter((application) => application.status === status).length;
+
+  const hasActiveFilters = activeFilter !== 'all'
+    || Boolean(search || clubFilter || sessionFilter || dateFilter || directorFilter);
+
+  const clearFilters = () => {
+    setActiveFilter('all');
+    setSearch('');
+    setClubFilter('');
+    setSessionFilter('');
+    setDateFilter('');
+    setDirectorFilter('');
+  };
 
   const openForm = (application = null) => {
     if (application && !['draft', 'rejected'].includes(application.status)) return;
@@ -348,10 +384,7 @@ export default function ActivityApplication({ applications = [] }) {
     }`;
 
   return (
-    <AppLayout
-      profile={staffProfile}
-      sessionLabel="Academic Session: Sem 1, 2026/2027"
-    >
+    <AppLayout>
       <div className="flex w-full flex-col pb-space-xl">
         {toast && (
           <div className="mb-space-lg flex items-center justify-between rounded-xl bg-tertiary p-space-md text-on-tertiary shadow-md" role="status" aria-live="polite">
@@ -486,10 +519,21 @@ export default function ActivityApplication({ applications = [] }) {
                   />
                 </label>
               </div>
+              <div className="flex justify-end">
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-label-sm text-label-sm text-secondary transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={!hasActiveFilters}
+                  onClick={clearFilters}
+                  type="button"
+                >
+                  <span className="material-symbols-outlined text-[18px]">filter_alt_off</span>
+                  Clear filters
+                </button>
+              </div>
             </div>
-            <div className="max-h-[26rem] overflow-auto">
+            <div>
               <table className="w-full text-left" id="paperwork-table">
-                <thead className="sticky top-0 z-10 bg-surface-container-low font-label-sm text-label-sm uppercase tracking-wider text-secondary">
+                <thead className="bg-surface-container-low font-label-sm text-label-sm uppercase tracking-wider text-secondary">
                   <tr>
                     <th className="px-space-lg py-3">Activity &amp; Proposer</th>
                     <th className="px-space-md py-3">Schedule &amp; Venue</th>
@@ -499,7 +543,7 @@ export default function ActivityApplication({ applications = [] }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container text-body-md">
-                  {filteredApplications.map((application) => (
+                  {paginatedApplications.map((application) => (
                     <tr key={application.id} className="transition-colors hover:bg-surface-container-low/50">
                       <td className="px-space-lg py-4">
                         <div className="font-label-lg text-label-lg text-on-surface">{application.activity_name || 'Untitled draft'}</div>
@@ -557,6 +601,44 @@ export default function ActivityApplication({ applications = [] }) {
                   )}
                 </tbody>
               </table>
+            </div>
+            <div className="flex flex-col gap-space-sm border-t border-surface-container p-space-md sm:flex-row sm:items-center sm:justify-between">
+              <p className="font-body-sm text-body-sm text-secondary" aria-live="polite">
+                Showing {firstVisibleApplication}-{lastVisibleApplication} of {filteredApplications.length} applications
+              </p>
+              <nav className="flex items-center justify-end gap-1" aria-label="Activity application pages">
+                <button
+                  className="rounded-lg px-3 py-1.5 font-label-sm text-label-sm text-secondary hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                  type="button"
+                >
+                  Previous
+                </button>
+                {visiblePages.map((page) => (
+                  <button
+                    aria-current={page === currentPage ? 'page' : undefined}
+                    className={`min-w-9 rounded-lg px-3 py-1.5 font-label-sm text-label-sm ${
+                      page === currentPage
+                        ? 'bg-primary text-on-primary'
+                        : 'text-secondary hover:bg-surface-container'
+                    }`}
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    type="button"
+                  >
+                    {page}
+                  </button>
+                ))}
+                <button
+                  className="rounded-lg px-3 py-1.5 font-label-sm text-label-sm text-secondary hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={currentPage === pageCount}
+                  onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
+                  type="button"
+                >
+                  Next
+                </button>
+              </nav>
             </div>
           </div>
         </section>
