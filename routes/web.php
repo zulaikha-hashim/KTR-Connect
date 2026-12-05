@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ActivityApplicationController;
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\ChatbotInfoController;
 use App\Http\Controllers\Admin\StudentParticipationUploadController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
@@ -8,8 +9,17 @@ use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
 use App\Http\Controllers\Admin\Hostel\HostelActivityHistoryController;
 use App\Http\Controllers\PicDirectoryController;
 use App\Models\ActivityApplication;
+use App\Models\ActivityParticipation;
+use App\Models\BusSchedule;
 use App\Models\ChatbotInfo;
 use App\Models\ChatbotInfoLog;
+use App\Models\HostelBed;
+use App\Models\HostelReservation;
+use App\Models\HostelRoom;
+use App\Models\PicDirectory;
+use App\Models\StudentCommitteePosition;
+use App\Models\StudentParticipation;
+use App\Support\ActivityStudentReachMetrics;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -17,9 +27,93 @@ use Inertia\Inertia;
 use App\Http\Controllers\BusScheduleController;
 use App\Http\Controllers\StudentParticipationController;
 
+Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
+Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
+Route::get('/dashboard', [AuthenticatedSessionController::class, 'redirectToDashboard'])
+    ->middleware('auth')
+    ->name('dashboard');
+Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
+    ->middleware('auth')
+    ->name('logout');
+
+Route::get('/student/dashboard', function (Request $request) {
+    return Inertia::render('Student/Dashboard', [
+        'activities' => ActivityApplication::query()
+            ->where('status', 'approved')
+            ->where('start_at', '>=', now())
+            ->orderBy('start_at')
+            ->get([
+                'id',
+                'activity_name',
+                'organization',
+                'start_at',
+                'venue',
+                'merit_tier',
+                'google_sheet_url',
+            ]),
+        'studentName' => $request->user()->name,
+    ]);
+})->middleware(['auth', 'role:student'])->name('student.dashboard');
+
+Route::get('/student/merit', function (Request $request) {
+    $participations = ActivityParticipation::query()
+        ->whereRaw('LOWER(student_email) = ?', [mb_strtolower($request->user()->email)])
+        ->with('activityApplication:id,activity_name')
+        ->orderByDesc('academic_year')
+        ->orderByDesc('semester')
+        ->orderByDesc('id')
+        ->get([
+            'id',
+            'activity_application_id',
+            'academic_year',
+            'semester',
+            'role',
+            'merit_allocation',
+        ]);
+
+    return Inertia::render('Student/Merit', [
+        'participations' => $participations,
+        'totalMerit' => $participations->sum('merit_allocation'),
+        'activityCount' => $participations->pluck('activity_application_id')->unique()->count(),
+        'studentName' => $request->user()->name,
+    ]);
+})->middleware(['auth', 'role:student'])->name('student.merit');
+
+Route::middleware(['auth', 'role:staff,admin'])->group(function () {
+
 // =====================================================
 // STAFF HOMEPAGE
 // =====================================================
+
+Route::get('/staff/dashboard', function (Request $request) {
+    $applications = ActivityApplication::query()
+        ->where('felo_id', $request->user()->getAuthIdentifier());
+    $statusCounts = (clone $applications)
+        ->selectRaw('status, COUNT(*) AS total')
+        ->groupBy('status')
+        ->pluck('total', 'status')
+        ->all();
+
+    return Inertia::render('Staff/Dashboard', [
+        'metrics' => [
+            'totalApplications' => array_sum($statusCounts),
+            'pendingApplications' => $statusCounts['pending'] ?? 0,
+            'approvedActivities' => $statusCounts['approved'] ?? 0,
+            'participationRecords' => StudentParticipation::query()->count(),
+            'committeeRecords' => StudentCommitteePosition::query()->count(),
+        ],
+        'applicationStatusCounts' => [
+            'draft' => $statusCounts['draft'] ?? 0,
+            'pending' => $statusCounts['pending'] ?? 0,
+            'approved' => $statusCounts['approved'] ?? 0,
+            'rejected' => $statusCounts['rejected'] ?? 0,
+        ],
+        'recentApplications' => (clone $applications)
+            ->latest()
+            ->limit(5)
+            ->get(['id', 'activity_name', 'status', 'start_at', 'created_at']),
+    ]);
+})->name('staff.dashboard');
 
 Route::get('/', function (Request $request) {
     return Inertia::render('ActivityApplication', [
@@ -45,6 +139,64 @@ Route::get('/activity-applications/{application}/students', [ActivityApplication
 Route::get('/activity-applications/{application}/students/csv', [ActivityApplicationController::class, 'studentsCsv'])
     ->name('activity-applications.students.csv');
 
+});
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+Route::get('/admin/dashboard', function () {
+    $applications = ActivityApplication::query();
+    $statusCounts = (clone $applications)
+        ->selectRaw('status, COUNT(*) as aggregate')
+        ->groupBy('status')
+        ->pluck('aggregate', 'status');
+    $monthlyApplications = (clone $applications)
+        ->where('created_at', '>=', now()->startOfMonth()->subMonths(5))
+        ->get(['created_at'])
+        ->groupBy(fn (ActivityApplication $application) => $application->created_at->format('Y-m'));
+    $activeReservations = HostelReservation::query()
+        ->where(function ($query) {
+            $query->where('status', 'confirmed')
+                ->orWhere(function ($query) {
+                    $query->where('status', 'held')
+                        ->where('hold_expires_at', '>', now());
+                });
+        });
+
+    return Inertia::render('Admin/Dashboard', [
+        'metrics' => [
+            'totalApplications' => (clone $applications)->count(),
+            'pendingApplications' => (int) ($statusCounts['pending'] ?? 0),
+            'approvedActivities' => (int) ($statusCounts['approved'] ?? 0),
+            'registeredParticipants' => ActivityParticipation::query()->count(),
+            'uniqueStudents' => ActivityParticipation::query()->distinct('student_id')->count('student_id'),
+            'participationRecords' => StudentParticipation::query()->count(),
+            'committeePositions' => StudentCommitteePosition::query()->count(),
+            'hostelRooms' => HostelRoom::query()->count(),
+            'hostelBeds' => HostelBed::query()->count(),
+            'activeReservations' => (clone $activeReservations)->count(),
+            'busSchedules' => BusSchedule::query()->count(),
+            'picContacts' => PicDirectory::query()->count(),
+        ],
+        'statusCounts' => [
+            'draft' => (int) ($statusCounts['draft'] ?? 0),
+            'pending' => (int) ($statusCounts['pending'] ?? 0),
+            'approved' => (int) ($statusCounts['approved'] ?? 0),
+            'rejected' => (int) ($statusCounts['rejected'] ?? 0),
+        ],
+        'monthlyApplications' => collect(range(5, 0))
+            ->map(function (int $monthsAgo) use ($monthlyApplications) {
+                $month = now()->startOfMonth()->subMonths($monthsAgo);
+
+                return [
+                    'label' => $month->format('M'),
+                    'count' => $monthlyApplications->get($month->format('Y-m'), collect())->count(),
+                ];
+            })
+            ->values(),
+        'studentReach' => ActivityStudentReachMetrics::forApplications($applications),
+    ]);
+})->name('admin.dashboard');
+
 Route::get('/admin/students/upload', [StudentParticipationUploadController::class, 'create'])
     ->name('admin.students.upload.create');
 Route::post('/admin/students/upload/preview', [StudentParticipationUploadController::class, 'preview'])
@@ -55,6 +207,10 @@ Route::get('/admin/students/upload/rules', [StudentParticipationUploadController
     ->name('admin.students.upload.rules');
 Route::patch('/admin/students/{participation}', [StudentParticipationUploadController::class, 'update'])
     ->name('admin.students.update');
+
+});
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
 
 Route::get('/admin', function () {
 
@@ -130,9 +286,16 @@ Route::patch('/admin/activity-applications/{application}', [ActivityApplicationC
 Route::delete('/admin/activity-applications/{application}', [ActivityApplicationController::class, 'adminDestroy'])
     ->name('admin.activity-applications.destroy');
 
+Route::get(
+    '/admin/activity-applications/{application}/documents/{document}',
+    [ActivityApplicationController::class, 'documentFile'],
+)->whereNumber('document')
+    ->name('admin.activity-applications.document-file');
+
 Route::get('/admin/activity-applications/{application}/document', [ActivityApplicationController::class, 'document'])
     ->name('admin.activity-applications.document');
 
+});
 // =====================================================
 // PIC DIRECTORY MANAGEMENT
 // =====================================================
@@ -142,6 +305,8 @@ Route::get(
     '/pic-directory',
     [PicDirectoryController::class, 'publicIndex']
 )->name('pic-directory.public');
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
 
 // Admin PIC Directory
 Route::get(
@@ -256,6 +421,9 @@ Route::post(
      [HostelAvailabilityController::class, 'restore']
  )->name('admin.hostel.beds.restrictions.restore');
 
+});
+
+Route::middleware(['auth', 'role:staff,admin'])->group(function () {
 
  // =====================================================
  // STUDENT PARTICIPATION RECORDS
@@ -300,6 +468,9 @@ Route::post(
  )->whereNumber('batch')
   ->name('staff.participation.uploads.destroy');
 
+});
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
 
  // =====================================================
  // MERIT TYPE MANAGEMENT
@@ -329,4 +500,6 @@ Route::post(
              [\App\Http\Controllers\Admin\MeritTypeController::class, 'destroy']
          )->name('destroy');
      });
+
+});
 

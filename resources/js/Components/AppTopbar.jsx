@@ -1,4 +1,18 @@
+import { router, usePage } from '@inertiajs/react';
+
+const roleLabels = {
+  student: 'Student',
+  staff: 'Staff / Felo',
+  admin: 'Administrator',
+};
+
 export default function AppTopbar({ sessionLabel, profile }) {
+  const { props } = usePage();
+  const user = props.auth?.user;
+  const currentProfile = user
+    ? { name: user.name, description: roleLabels[user.role] || user.email }
+    : profile || { name: 'KTR User', description: 'Kolej Tun Razak' };
+
   return (
     <header className="fixed top-0 left-72 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 px-space-lg flex items-center justify-between">
       <div className="flex items-center gap-space-md">
@@ -20,13 +34,26 @@ export default function AppTopbar({ sessionLabel, profile }) {
         <div className="flex items-center gap-space-sm pl-space-xs">
           <div className="text-right hidden sm:block">
             <div className="font-label-lg text-label-lg text-on-surface leading-none">
-              {profile.name}
+              {currentProfile.name}
             </div>
-            <div className="font-body-sm text-body-sm text-secondary">{profile.description}</div>
+            <div className="font-body-sm text-body-sm text-secondary">{currentProfile.description}</div>
           </div>
           <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
             <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
           </div>
+          {user && (
+            <button
+              aria-label="Sign out"
+              className="ml-1 inline-flex items-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold text-on-surface-variant transition hover:bg-surface-container hover:text-on-surface"
+              onClick={() => router.post('/logout', {}, {
+                onSuccess: () => router.clearHistory(),
+              })}
+              type="button"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+              <span className="hidden md:inline">Sign out</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

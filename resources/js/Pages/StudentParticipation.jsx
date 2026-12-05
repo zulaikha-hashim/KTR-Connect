@@ -2,13 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import AppLayout from '../Components/AppLayout';
 
-const navigationSections = [
-  { title: 'Felo & Staff Operations', items: [
-    { label: 'Record Participation (CSV/Excel)', icon: 'table_view', path: 'participation-records', href: '/staff/participation-records', active: true },
-    { label: 'Activity Review & Approvals', icon: 'fact_check', path: 'activity-reviews-and-approvals', href: '/admin' },
-  ] },
-];
-const roles = [{ label: 'Staff', active: true }];
 const profile = { name: 'KTR Staff', description: 'Participation Records' };
 const files = {
   participation: [
@@ -279,7 +272,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
     });
   };
 
-  return <AppLayout navigationSections={navigationSections} roles={roles} profile={profile} sessionLabel={`Academic Session: ${selected?.name || 'Select session'}`}>
+  return <AppLayout profile={profile} sessionLabel={`Academic Session: ${selected?.name || 'Select session'}`}>
     <div className="mx-auto w-full max-w-[1500px] pb-space-xl">
       <header className="border-b border-surface-container py-space-lg">
         <p className="text-sm font-semibold uppercase tracking-wider text-primary">Felo & Staff Operations</p>

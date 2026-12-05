@@ -3,12 +3,20 @@
 namespace Tests\Feature;
 
 use App\Models\MeritType;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class MeritManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+    }
 
     public function test_merit_page_contains_csrf_token_for_inertia_mutations(): void
     {

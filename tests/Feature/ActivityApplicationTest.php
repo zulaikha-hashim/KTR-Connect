@@ -17,9 +17,20 @@ class ActivityApplicationTest extends TestCase
 {
     use RefreshDatabase;
 
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($this->admin);
+    }
+
     public function test_staff_page_loads_applications_from_the_database(): void
     {
         ActivityApplication::create([
+            'felo_id' => $this->admin->id,
             'activity_name' => 'Database Activity',
             'status' => 'pending',
         ]);
@@ -159,9 +170,16 @@ class ActivityApplicationTest extends TestCase
 
     public function test_admin_review_queue_loads_submitted_applications_but_not_drafts(): void
     {
-        ActivityApplication::create([
+        Storage::fake('local');
+        $application = ActivityApplication::create([
             'activity_name' => 'Application for Admin',
             'status' => 'pending',
+        ]);
+        $filePath = 'activity-proposals/paperwork.pdf';
+        Storage::disk('local')->put($filePath, '%PDF-1.4 test paperwork');
+        $document = $application->paperworkDocuments()->create([
+            'original_name' => 'paperwork.pdf',
+            'file_path' => $filePath,
         ]);
         ActivityApplication::create([
             'activity_name' => 'Private Draft',
@@ -173,7 +191,30 @@ class ActivityApplicationTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin')
                 ->has('applications', 1)
-                ->where('applications.0.activity_name', 'Application for Admin'));
+                ->where('applications.0.activity_name', 'Application for Admin')
+                ->where(
+                    'applications.0.paperwork_files.0.url',
+                    route('admin.activity-applications.document-file', [
+                        'application' => $application->id,
+                        'document' => $document->id,
+                    ]),
+                ));
+
+        $this->get(route('admin.activity-applications.document-file', [
+            'application' => $application->id,
+            'document' => $document->id,
+        ]))->assertOk();
+    }
+
+    public function test_admin_dashboard_renders_analytics_separately_from_the_review_queue(): void
+    {
+        $this->get(route('admin.dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Dashboard')
+            ->where('metrics.totalApplications', 0)
+            ->where('statusCounts.pending', 0)
+            ->where('studentReach.ktr.registrations', 0));
     }
 
     public function test_valid_application_is_saved_and_submitted_for_approval(): void
