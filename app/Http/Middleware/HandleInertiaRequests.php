@@ -37,7 +37,8 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
-            //
+
+            'toast' => fn () => $request->session()->get('toast'),
         ];
     }
 }

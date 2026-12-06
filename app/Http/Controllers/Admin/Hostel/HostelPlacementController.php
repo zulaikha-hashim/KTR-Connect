@@ -147,11 +147,20 @@ class HostelPlacementController extends Controller
             $current->update(['moved_to_reservation_id' => $newPlacement->id]);
         }, 3);
 
-        return redirect()->route('admin.hostel.rooms.index', ['session' => $sessionId]);
+        return redirect()
+            ->route('admin.hostel.rooms.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => 'Resident successfully moved to the selected bed.',
+            ]
+        );
     }
 
     public function release(Request $request, HostelReservation $reservation): RedirectResponse
-{
+    {
     $actor = $this->placementActor($request);
 
     $validated = $request->validate([
@@ -185,7 +194,15 @@ class HostelPlacementController extends Controller
         ]);
     }, 3);
 
-    return redirect()->route('admin.hostel.rooms.index', ['session' => $sessionId]);
+    return redirect()
+        ->route('admin.hostel.rooms.index', [
+            'session' => $sessionId,
+        ])
+        ->with('toast', [
+            'id' => (string) Str::uuid(),
+            'type' => 'success',
+            'message' => 'Resident placement successfully released.',
+        ]);
     }
 
     private function placementActor(Request $request): User

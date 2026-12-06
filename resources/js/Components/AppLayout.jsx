@@ -2,6 +2,7 @@ import { usePage } from '@inertiajs/react';
 import '../../css/AppLayout.css';
 import AppSidebar from './AppSidebar';
 import AppTopbar from './AppTopbar';
+import ToastNotification from './ToastNotification';
 
 const sharedNavigation = [
   {
@@ -173,6 +174,9 @@ export default function AppLayout({
 
   return (
     <div className="app-layout bg-background font-body-md text-on-surface antialiased">
+
+      <ToastNotification />
+
       <AppSidebar sections={sections} />
 
       <div className="pl-72">

@@ -157,9 +157,17 @@ class HostelAvailabilityController extends Controller
             ]);
         });
 
-        return redirect()->route('admin.hostel.rooms.index', [
-            'session' => $sessionId,
-        ]);
+        return redirect()
+            ->route('admin.hostel.rooms.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => $type === 'maintenance'
+                    ? 'Maintenance restriction successfully added.'
+                    : 'Administrative block successfully added.',
+            ]);
     }
 
     public function restore(
@@ -286,9 +294,15 @@ class HostelAvailabilityController extends Controller
             ]);
         });
 
-        return redirect()->route('admin.hostel.rooms.index', [
-            'session' => $sessionId,
-        ]);
+        return redirect()
+            ->route('admin.hostel.rooms.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => 'Restriction successfully ended. Bed availability has been reassessed.',
+            ]);
     }
 
     public function closeBlock(Request $request, HostelBlock $block): RedirectResponse
@@ -335,8 +349,18 @@ class HostelAvailabilityController extends Controller
                 'created_by' => $actor->id,
             ]);
         }, 3);
-
-        return redirect()->route('admin.hostel.rooms.index', ['session' => $sessionId]);
+        
+        return redirect()
+            ->route('admin.hostel.rooms.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => $startsAt !== null
+                    ? 'Block closure successfully scheduled for the selected semester.'
+                    : 'Block successfully closed for the selected semester.',
+            ]);
     }
 
     public function reopenBlock(Request $request, HostelBlock $block, HostelBlockClosure $closure): RedirectResponse
@@ -369,8 +393,16 @@ class HostelAvailabilityController extends Controller
                 'end_reason' => $validated['reason'],
             ]);
         }, 3);
-
-        return redirect()->route('admin.hostel.rooms.index', ['session' => $sessionId]);
+    
+        return redirect()
+            ->route('admin.hostel.rooms.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => 'Block closure successfully ended for the selected semester.',
+            ]);
     }
 
     private function localPreviewActor(Request $request): User

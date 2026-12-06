@@ -180,16 +180,6 @@ export default function BlockEligibility({
           selected semester prevent a change.
         </div>
 
-        {successMessage && (
-          <div
-            className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900"
-            role="status"
-            aria-live="polite"
-          >
-            {successMessage}
-          </div>
-        )}
-
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-200 p-5">
             <h2 className="text-xl font-semibold text-slate-900">

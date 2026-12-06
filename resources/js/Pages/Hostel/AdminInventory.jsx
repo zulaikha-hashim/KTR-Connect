@@ -57,7 +57,6 @@ export default function AdminInventory({
     const [bedStatus, setBedStatus] = useState('all');
     const [selectedRoom, setSelectedRoom] = useState(null);
     const [availabilityRoom, setAvailabilityRoom] = useState(null);
-    const [availabilityMessage, setAvailabilityMessage] = useState('');
 
     const [isChangingSession, setIsChangingSession] = useState(false);
     const [sessionError, setSessionError] = useState('');
@@ -71,7 +70,6 @@ export default function AdminInventory({
 
     setSelectedRoom(null);
     setAvailabilityRoom(null);
-    setAvailabilityMessage('');
     setSessionError('');
     resetPage();
 
@@ -187,15 +185,6 @@ export default function AdminInventory({
             Browse rooms and bed capacity loaded from the database.
           </p>
         </header>
-
-        {availabilityMessage && (
-          <p
-            role="status"
-            className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
-          >
-            {availabilityMessage}
-          </p>
-        )}
 
         <section
         aria-label="Academic session selection"
@@ -524,7 +513,6 @@ export default function AdminInventory({
                               }
                               onClick={() => {
                                 setSelectedRoom(null);
-                                setAvailabilityMessage('');
                                 setAvailabilityRoom(room);
                               }}
                               className="whitespace-nowrap rounded-lg bg-[#7A1C2D] px-3 py-2 text-sm font-medium text-white hover:bg-[#651725] focus:outline-none focus:ring-2 focus:ring-[#7A1C2D] disabled:cursor-not-allowed disabled:opacity-50"
@@ -566,26 +554,24 @@ export default function AdminInventory({
           sessionId={selectedSessionId}
           onMoved={() => {
             setSelectedRoom(null);
-            setAvailabilityMessage('Resident moved to the new bed.');
           }}
           onReleased={() => {
             setSelectedRoom(null);
-            setAvailabilityMessage('Placement released.');
           }}
         />
 
-        {availabilityRoom && (
-          <ManageAvailabilityDialog
-            key={`${selectedSessionId}-${availabilityRoom.id}`}
-            room={availabilityRoom}
-            sessionId={selectedSessionId}
-            onClose={() => setAvailabilityRoom(null)}
-            onSaved={(message) => {
-              setAvailabilityRoom(null);
-              setAvailabilityMessage(message);
-            }}
-          />
-        )}
+      {availabilityRoom && (
+        <ManageAvailabilityDialog
+          key={`${selectedSessionId}-${availabilityRoom.id}`}
+          room={availabilityRoom}
+          sessionId={selectedSessionId}
+          onClose={() => setAvailabilityRoom(null)}
+          onSaved={() => {
+            setAvailabilityRoom(null);
+          }}
+        />
+      )}
+
       </div>
     </AppLayout>
   );
