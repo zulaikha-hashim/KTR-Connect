@@ -6,7 +6,7 @@ const sharedNavigation = [
     items: [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
       { label: 'View my merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
-      { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/pic-directory' },
+      { label: 'Support', icon: 'contacts', path: 'student-pic-directory', href: '/student/support' },
     ],
   },
   {
@@ -117,9 +117,15 @@ export default function AppSidebar({ pageSections = [] }) {
     section.items.filter((item) => {
       if (typeof item.href !== 'string' || !item.href.startsWith('/')) return false;
 
-      const [path, query = ''] = item.href.split('?');
-      return path === currentPath && query.split('#')[0] === currentQuery;
-    })
+    const [path, query = ''] = item.href.split('?');
+
+    // Keep Support active when filtering academic sessions
+    if (path === '/student/support') {
+      return path === currentPath;
+    }
+
+    return path === currentPath && query.split('#')[0] === currentQuery;
+})
   );
   const activeItem = matchingItems.find((item) => item.active) ?? matchingItems[0];
   const sections = navigation.map((section) => ({

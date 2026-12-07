@@ -79,6 +79,15 @@ Route::get('/student/merit', function (Request $request) {
     ]);
 })->middleware(['auth', 'role:student'])->name('student.merit');
 
+// =====================================================
+// STUDENT SUPPORT - PIC DIRECTORY
+// =====================================================
+
+Route::get(
+    '/student/support',
+    [PicDirectoryController::class, 'studentIndex']
+)->name('student.support');
+
 Route::middleware(['auth', 'role:staff,admin'])->group(function () {
 
 // =====================================================
