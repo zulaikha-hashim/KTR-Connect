@@ -74,7 +74,7 @@ export default function MeritManagement({ meritTypes = [] }) {
         name: '',
         code: '',
         points: 2,
-        badge_color: 'red',
+        badge_color: 'blue',
     });
 
     const showToast = (message) => {
@@ -98,7 +98,7 @@ export default function MeritManagement({ meritTypes = [] }) {
         setData((prev) => ({
             ...prev,
             badge_color: color,
-            points: color === 'red' ? 2 : 1,
+            points: color === 'blue' ? 2 : 1,
         }));
     };
 
@@ -272,8 +272,8 @@ export default function MeritManagement({ meritTypes = [] }) {
                                     onChange={(e) => handleColorChange(e.target.value)}
                                     className="w-full h-10 px-3 rounded-lg bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-[#8a1538]"
                                 >
-                                    <option value="red">Red (2 Points)</option>
-                                    <option value="blue">Blue (1 Point)</option>
+                                    <option value="blue">Blue (2 Points - Committee)</option>
+                                    <option value="red">Red (1 Point - Participant)</option>
                                 </select>
                                 {errors.badge_color && (
                                     <p className="text-xs text-red-600 mt-1">{errors.badge_color}</p>

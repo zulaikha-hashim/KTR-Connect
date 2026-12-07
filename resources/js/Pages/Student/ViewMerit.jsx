@@ -22,8 +22,8 @@ const studentNavigation = [
 ];
 
 const studentProfile = {
-    name: 'Muhammad Afiq',
-    description: 'A22EC0148 • Block TR28',
+    name: 'Muhammad Yusri',
+    description: 'A25CS0169 • Block TR28',
 };
 
 const activities = [
@@ -31,40 +31,40 @@ const activities = [
         id: 1,
         name: 'Malam Apresiasi Kolej (MAK KTR 2026)',
         role: 'Program Director',
-        type: 'red',
-        typeLabel: 'Merit Merah',
+        type: 'blue',
+        typeLabel: 'Merit Biru',
         points: 2,
     },
     {
         id: 2,
         name: 'Sukan Antara Blok (SUKAB 2026)',
         role: 'Team Captain',
-        type: 'red',
-        typeLabel: 'Merit Merah',
+        type: 'blue',
+        typeLabel: 'Merit Biru',
         points: 2,
     },
     {
         id: 3,
         name: 'KTR Gotong-Royong Perdana',
         role: 'Participant',
-        type: 'blue',
-        typeLabel: 'Merit Biru',
+        type: 'red',
+        typeLabel: 'Merit Merah',
         points: 1,
     },
     {
         id: 4,
         name: 'Townhall Bersama Pengetua & Felo',
         role: 'Attendee',
-        type: 'blue',
-        typeLabel: 'Merit Biru',
+        type: 'red',
+        typeLabel: 'Merit Merah',
         points: 1,
     },
     {
         id: 5,
         name: 'KTR Coding Hackathon 2026',
         role: 'Head of Logistics',
-        type: 'red',
-        typeLabel: 'Merit Merah',
+        type: 'blue',
+        typeLabel: 'Merit Biru',
         points: 2,
     },
 ];
@@ -74,7 +74,7 @@ export default function ViewMerit() {
         <AppLayout
             navigationSections={studentNavigation}
             profile={studentProfile}
-            sessionLabel="Academic Session: Sem 1, 2026/2027"
+            sessionDropdown="Academic Session: Sem 1, 2026/2027"
         >
             <Head title="View Merit" />
 
@@ -176,9 +176,9 @@ export default function ViewMerit() {
                                             <td className="py-3.5 px-3">
                                                 <span
                                                     className={`px-2 py-0.5 rounded text-xs font-medium ${
-                                                        isRed
-                                                            ? 'bg-[#ffd9dd] text-[#8a1538]'
-                                                            : 'bg-blue-100 text-blue-800'
+                                                    item.type === 'blue'
+                                                        ? 'bg-blue-100 text-blue-800'
+                                                        : 'bg-[#ffd9dd] text-[#8a1538]'
                                                     }`}
                                                 >
                                                     {item.typeLabel}
