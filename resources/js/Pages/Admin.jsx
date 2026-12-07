@@ -128,7 +128,18 @@ function Icon({ children, className = '' }) {
   return <span className={`material-symbols-outlined ${className}`}>{children}</span>;
 }
 
-export default function Admin({ applications: submittedApplications = [], chatbot = null, chatbotLogs = [], chatbotVersions = [], lastDeployedAt = null, showChatbot = false, successMessage = null }) {
+export default function Admin({
+  applications: submittedApplications = [],
+  chatbot = null,
+  chatbotLogs = [],
+  chatbotVersions = [],
+  chatbotEntries = [],
+  recentlyDeletedVersions = [],
+  recentlyDeletedCount = 0,
+  lastDeployedAt = null,
+  showChatbot = false,
+  successMessage = null,
+}) {
   const applications = useMemo(
     () => submittedApplications.map(toReviewApplication),
     [submittedApplications],
@@ -273,6 +284,9 @@ export default function Admin({ applications: submittedApplications = [], chatbo
           chatbot={chatbot}
           chatbotLogs={chatbotLogs}
           chatbotVersions={chatbotVersions}
+          chatbotEntries={chatbotEntries}
+          recentlyDeletedVersions={recentlyDeletedVersions}
+          recentlyDeletedCount={recentlyDeletedCount}
           lastDeployedAt={lastDeployedAt}
           successMessage={successMessage}
         />

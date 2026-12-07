@@ -45,6 +45,7 @@ export default function Chatbot({
 }) {
   const [view, setView] = useState('list');
   const [activeFilter, setActiveFilter] = useState('all');
+  const [activeEntryId, setActiveEntryId] = useState('all');
   const [search, setSearch] = useState('');
   const [dateRange, setDateRange] = useState(null);
   const [pendingRangeStart, setPendingRangeStart] = useState(null);
@@ -54,8 +55,11 @@ export default function Chatbot({
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [viewingVersion, setViewingVersion] = useState(null);
-  const [isCreatingChatbot, setIsCreatingChatbot] = useState(false);
   const [editorVersion, setEditorVersion] = useState(null);
+  const [editorChatbotId, setEditorChatbotId] = useState(null);
+  const [editorContentId, setEditorContentId] = useState(null);
+  const [editorStatus, setEditorStatus] = useState('draft');
+  const [isNewEntry, setIsNewEntry] = useState(false);
   const [isRestoringVersion, setIsRestoringVersion] = useState(false);
   const [deployingVersionId, setDeployingVersionId] = useState(null);
   const [isDeploying, setIsDeploying] = useState(false);
@@ -108,83 +112,158 @@ export default function Chatbot({
   const saveChatbot = (event) => {
     event?.preventDefault();
     form.transform((data) => ({ ...data, status: 'draft' }));
-    form.put(`/chatbot-info/${chatbot?.id ?? 1}`, {
+    const saveOptions = {
       preserveScroll: true,
       onSuccess: (page) => {
-        form.defaults();
+        form.setDefaults();
         setEditorVersion(null);
+        setEditorChatbotId(null);
+        setIsNewEntry(false);
         setIsRestoringVersion(false);
         setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
-        setToastMessage(page.props.successMessage ?? 'Draft saved successfully.');
+        setActiveEntryId('all');
+        setView('list');
+        setToastMessage(page.props.successMessage ?? 'Draft saved');
       },
-    });
-  };
+    };
 
-  const openCurrentEditor = () => {
-    setEditorVersion(null);
-    setIsRestoringVersion(false);
-    setLastSavedAt(chatbot?.updated_at ?? null);
-    form.setData({
-      category: chatbot?.category ?? 'Registration Guidelines',
-      target_audience: chatbot?.target_audience ?? 'All Undergraduate Residents',
-      title: chatbot?.title ?? 'Room Registration Procedures & Guidelines',
-      keywords: chatbot?.keywords ?? defaultKeywords,
-      content: chatbot?.content ?? defaultContent,
-      faqs: chatbot?.faqs?.length ? chatbot.faqs : defaultFaqs,
-    });
-    setView('editor');
+    if (isNewEntry) {
+      form.post('/chatbot-info', saveOptions);
+      return;
+    }
+
+    form.put(`/chatbot-info/${editorChatbotId}`, saveOptions);
   };
 
   const addChatbotInfo = () => {
-    setIsCreatingChatbot(true);
-    router.post('/chatbot-info', {}, {
-      preserveScroll: true,
-      onSuccess: (page) => {
-        const newChatbot = page.props.chatbot;
-        form.setData({
-          category: newChatbot.category,
-          target_audience: newChatbot.target_audience,
-          title: newChatbot.title,
-          keywords: newChatbot.keywords ?? '',
-          content: newChatbot.content,
-          faqs: newChatbot.faqs?.length ? newChatbot.faqs : defaultFaqs,
-        });
-        form.defaults();
-        setEditorVersion(null);
-        setIsRestoringVersion(false);
-        setLastSavedAt(null);
-        setView('editor');
-      },
-      onFinish: () => setIsCreatingChatbot(false),
-    });
+    const blankEntry = {
+      category: 'Registration Guidelines',
+      target_audience: 'All Undergraduate Residents',
+      title: '',
+      keywords: '',
+      content: '',
+      faqs: [],
+    };
+
+    setIsNewEntry(true);
+    setEditorVersion(null);
+    setEditorChatbotId(null);
+    setEditorContentId(null);
+    setEditorStatus('draft');
+    setIsRestoringVersion(false);
+    setLastSavedAt(null);
+    setActiveEntryId('all');
+    form.setData(blankEntry);
+    form.setDefaults(blankEntry);
+    setView('editor');
+    setToastMessage('');
   };
 
   const loadVersionIntoEditor = (version, restore = false) => {
-    setEditorVersion(version);
-    setIsRestoringVersion(restore);
-    setLastSavedAt(version.updated_at || version.created_at || null);
-    form.setData({
+    const versionData = {
       category: version.category,
       target_audience: version.target_audience,
       title: version.title,
       keywords: version.keywords ?? '',
       content: version.content,
       faqs: version.faqs?.length ? version.faqs : defaultFaqs,
-    });
+    };
+
+    setEditorVersion(version);
+    setEditorChatbotId(version.chatbot_info_id);
+    setEditorContentId(version.chatbot_info?.content_id ?? null);
+    setEditorStatus(version.status);
+    setIsNewEntry(false);
+    setIsRestoringVersion(restore);
+    setLastSavedAt(version.updated_at || version.created_at || null);
+    form.setData(versionData);
+    form.setDefaults(versionData);
     setView('editor');
+  };
+
+  const loadEntryIntoEditor = (entry) => {
+    const entryVersions = chatbotVersions.filter((version) => String(version.chatbot_info_id) === String(entry.id));
+    const versionToEdit = entry.status === 'deployed'
+      ? entryVersions.find((version) => version.is_current) ?? entryVersions[0]
+      : entryVersions[0];
+
+    if (versionToEdit) {
+      loadVersionIntoEditor(versionToEdit);
+      return;
+    }
+
+    const entryData = {
+      category: entry.category ?? 'Registration Guidelines',
+      target_audience: entry.target_audience ?? 'All Undergraduate Residents',
+      title: entry.title ?? '',
+      keywords: entry.keywords ?? '',
+      content: entry.content ?? '',
+      faqs: entry.faqs ?? [],
+    };
+
+    setEditorVersion(null);
+    setEditorChatbotId(entry.id);
+    setEditorContentId(entry.content_id);
+    setEditorStatus(entry.status === 'deployed' || entry.status === 'archived' ? entry.status : 'draft');
+    setIsNewEntry(false);
+    setIsRestoringVersion(false);
+    setLastSavedAt(entry.updated_at ?? null);
+    form.setData(entryData);
+    form.setDefaults(entryData);
+    setView('editor');
+  };
+
+  const leaveEditor = () => {
+    setView('list');
+    setActiveEntryId('all');
+    setEditorVersion(null);
+    setEditorChatbotId(null);
+    setEditorContentId(null);
+    setEditorStatus('draft');
+    setIsNewEntry(false);
+    setIsRestoringVersion(false);
+    form.clearErrors();
   };
 
   const discardChanges = () => {
     form.reset();
     form.clearErrors();
-    setEditorVersion(null);
-    setIsRestoringVersion(false);
-    setLastSavedAt(chatbot?.updated_at ?? null);
+    leaveEditor();
   };
 
   const deployBot = () => {
-    if (form.isDirty || isRestoringVersion || chatbot?.status !== 'draft') {
+    if (isNewEntry) {
+      if (!window.confirm('Deploy this chatbot information? This will publish it immediately.')) {
+        return;
+      }
+
+      setIsDeploying(true);
+      form.transform((data) => ({ ...data, status: 'deployed' }));
+      form.post('/chatbot-info', {
+        preserveScroll: true,
+        onSuccess: (page) => {
+          form.setDefaults();
+          setEditorVersion(null);
+          setEditorChatbotId(null);
+          setIsNewEntry(false);
+          setIsRestoringVersion(false);
+          setActiveEntryId('all');
+          setView('list');
+          setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
+          setToastMessage(page.props.successMessage ?? 'Chatbot deployed successfully.');
+        },
+        onFinish: () => setIsDeploying(false),
+      });
+      return;
+    }
+
+    if (form.isDirty || isRestoringVersion) {
       setToastMessage('Save this version as a draft before deploying it.');
+      return;
+    }
+
+    if (!editorVersion || editorVersion.status !== 'draft' || !editorChatbotId) {
+      setToastMessage('Only saved drafts can be deployed.');
       return;
     }
 
@@ -193,12 +272,15 @@ export default function Chatbot({
     }
 
     setIsDeploying(true);
-    router.post(`/chatbot-info/${chatbot?.id ?? 1}/deploy`, {}, {
+    router.post(`/chatbot-info/${editorChatbotId}/versions/${editorVersion.id}/deploy`, {}, {
       preserveScroll: true,
       onSuccess: (page) => {
-        form.defaults();
+        form.setDefaults();
         setEditorVersion(null);
+        setEditorChatbotId(null);
         setIsRestoringVersion(false);
+        setActiveEntryId('all');
+        setView('list');
         setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
         setToastMessage(page.props.successMessage ?? 'Chatbot deployed successfully.');
       },
@@ -207,15 +289,42 @@ export default function Chatbot({
   };
 
   const deleteVersion = (version) => {
-    if (version.is_current && version.status === 'deployed') {
-      return;
-    }
-
     if (window.confirm('Move to Recently Deleted? You can restore it within 30 days.')) {
-      router.delete(`/chatbot-info/${chatbot.id}/versions/${version.id}`, {
+      router.delete(`/chatbot-info/${version.chatbot_info_id}/versions/${version.id}`, {
         preserveScroll: true,
       });
     }
+  };
+
+  const deleteEditorEntry = () => {
+    if (!editorChatbotId) {
+      return;
+    }
+
+    const deleteUrl = editorVersion
+      ? `/chatbot-info/${editorVersion.chatbot_info_id}/versions/${editorVersion.id}`
+      : `/chatbot-info/${editorChatbotId}`;
+    const confirmationMessage = editorVersion
+      ? 'Move to Recently Deleted? You can restore it within 30 days.'
+      : 'Delete this chatbot entry? It has no saved versions and cannot be restored.';
+
+    if (!window.confirm(confirmationMessage)) {
+      return;
+    }
+
+    router.delete(deleteUrl, {
+      preserveScroll: true,
+      onSuccess: () => {
+        setView('list');
+        setActiveEntryId('all');
+        setEditorVersion(null);
+        setEditorChatbotId(null);
+        setEditorContentId(null);
+        setEditorStatus('draft');
+        setIsNewEntry(false);
+        setIsRestoringVersion(false);
+      },
+    });
   };
 
   const restoreDeletedVersion = (version) => {
@@ -231,16 +340,6 @@ export default function Chatbot({
 
     router.delete(`/chatbot-info/${version.chatbot_info_id}/versions/${version.id}/permanently`, {
       preserveScroll: true,
-    });
-  };
-
-  const selectChatbotEntry = (event) => {
-    router.get('/admin', {
-      modal: 'chatbot',
-      chatbot_id: event.target.value,
-    }, {
-      preserveScroll: true,
-      preserveState: true,
     });
   };
 
@@ -282,7 +381,7 @@ export default function Chatbot({
     }
 
     setDeployingVersionId(version.id);
-    router.post(`/chatbot-info/${chatbot.id}/versions/${version.id}/deploy`, {}, {
+    router.post(`/chatbot-info/${version.chatbot_info_id}/versions/${version.id}/deploy`, {}, {
       preserveScroll: true,
       onFinish: () => setDeployingVersionId(null),
     });
@@ -293,7 +392,7 @@ export default function Chatbot({
   const hasUnsavedChanges = form.isDirty || isRestoringVersion;
   const currentEditorStatus = hasUnsavedChanges
     ? 'unsaved'
-    : editorVersion?.status ?? (chatbot?.status === 'deployed' ? 'deployed' : 'draft');
+    : editorStatus;
   const editorStatusClass = currentEditorStatus === 'deployed'
     ? 'bg-tertiary-fixed text-tertiary'
     : currentEditorStatus === 'archived'
@@ -301,7 +400,10 @@ export default function Chatbot({
       : currentEditorStatus === 'unsaved'
         ? 'bg-primary-fixed text-primary'
         : 'bg-amber-100 text-amber-900';
-  const matchingVersions = filterChatbotVersions(chatbotVersions, search, dateRange);
+  const entryVersions = activeEntryId === 'all'
+    ? chatbotVersions
+    : chatbotVersions.filter((version) => String(version.chatbot_info_id) === String(activeEntryId));
+  const matchingVersions = filterChatbotVersions(entryVersions, search, dateRange);
   const versionCounts = countChatbotVersions(matchingVersions);
   const filteredVersions = matchingVersions.filter((version) => activeFilter === 'all' || version.status === activeFilter);
   const lastDeployedVersion = matchingVersions.find((version) => version.status === 'deployed');
@@ -333,15 +435,17 @@ export default function Chatbot({
         <>
           <header className="mb-space-lg flex flex-col justify-between gap-space-md border-b border-surface-container pb-space-md sm:flex-row sm:items-end">
             <div>
-              <button type="button" onClick={() => setView('list')} className="mb-space-md inline-flex items-center gap-1 font-label-md text-label-md font-semibold text-primary hover:underline">
+              <button type="button" onClick={leaveEditor} className="mb-space-md inline-flex items-center gap-1 font-label-md text-label-md font-semibold text-primary hover:underline">
                 <span aria-hidden="true">←</span> Back
               </button>
               <div className="mb-1 flex flex-wrap items-center gap-2">
                 <span className="font-label-sm text-label-sm font-semibold uppercase tracking-wider text-primary">Collegiate Administration</span>
                 <span className="h-1 w-1 rounded-full bg-secondary" />
-                <span className="font-code text-code text-secondary">{chatbot?.content_id ?? 'INFO-KTR-001'}</span>
+                <span className="font-code text-code text-secondary">{isNewEntry ? 'New entry' : editorContentId}</span>
               </div>
-              <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Edit Chatbot Info</h1>
+              <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">
+                {isNewEntry ? 'Add Chatbot Information' : 'Edit Chatbot Information'}
+              </h1>
               <p className="mt-1 font-body-md text-body-md text-secondary">Edit the chatbot response and FAQ information.</p>
             </div>
             <div className="flex flex-col items-start gap-2 sm:items-end">
@@ -470,6 +574,15 @@ export default function Chatbot({
             >
               Discard changes
             </button>
+            {!isNewEntry && editorChatbotId && (
+              <button
+                type="button"
+                onClick={deleteEditorEntry}
+                className="self-start rounded-lg border border-error px-3 py-2 font-label-md text-label-md font-semibold text-error hover:bg-error-container sm:self-auto"
+              >
+                Delete
+              </button>
+            )}
             <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
@@ -566,31 +679,19 @@ export default function Chatbot({
               <div className="mb-1 flex items-center gap-2">
                 <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">Collegiate Administration</span>
                 <span className="h-1 w-1 rounded-full bg-secondary" />
-                <span className="font-code text-code font-semibold text-primary">{chatbot?.content_id ?? 'INFO-KTR-001'}</span>
+                <span className="font-code text-code font-semibold text-primary">All chatbot entries</span>
               </div>
               <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Update Chatbot Information</h1>
               <p className="mt-1 font-body-md text-body-md text-secondary">Manage saved chatbot versions and deployments.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="sr-only" htmlFor="chatbot-entry">Chatbot topic</label>
-              <select
-                id="chatbot-entry"
-                value={chatbot?.id ?? ''}
-                onChange={selectChatbotEntry}
-                className="h-10 max-w-full rounded-lg bg-surface-container-low px-3 font-label-sm text-label-sm text-on-surface"
-              >
-                {chatbotEntries.map((entry) => (
-                  <option key={entry.id} value={entry.id}>{entry.category} · {entry.title}</option>
-                ))}
-              </select>
               <button
                 type="button"
                 onClick={addChatbotInfo}
-                disabled={isCreatingChatbot}
-                className="flex h-10 items-center gap-2 rounded-lg bg-primary px-5 font-label-lg text-label-lg text-on-primary shadow-md transition-all hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex h-10 items-center gap-2 rounded-lg bg-primary px-5 font-label-lg text-label-lg text-on-primary shadow-md transition-all hover:bg-primary-container"
               >
                 <span className="material-symbols-outlined text-[20px]">add</span>
-                {isCreatingChatbot ? 'Adding...' : 'Add Chatbot Info'}
+                Add Chatbot Info
               </button>
               <button
                 type="button"
@@ -602,6 +703,57 @@ export default function Chatbot({
               </button>
             </div>
           </header>
+
+          <section className="mb-space-xl rounded-xl bg-surface-container-lowest p-space-md shadow-sm" aria-label="Chatbot entries">
+            <div className="mb-space-sm flex items-center justify-between gap-space-sm">
+              <h2 className="font-headline-sm text-headline-sm font-semibold text-on-surface">Chatbot entries</h2>
+              <span className="font-code text-code text-secondary">{chatbotEntries.length} topics</span>
+            </div>
+            <div className="grid grid-cols-1 gap-space-sm sm:grid-cols-2 lg:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => setActiveEntryId('all')}
+                aria-pressed={activeEntryId === 'all'}
+                className={`rounded-lg border p-space-md text-left transition-colors ${activeEntryId === 'all' ? 'border-primary bg-primary-fixed' : 'border-surface-container hover:bg-surface-container-low'}`}
+              >
+                <span className="block font-label-md text-label-md font-semibold text-on-surface">All entries</span>
+                <span className="mt-1 block font-body-sm text-body-sm text-secondary">{chatbotVersions.length} saved versions</span>
+              </button>
+              {chatbotEntries.map((entry) => {
+                const entryVersionCount = chatbotVersions.filter((version) => String(version.chatbot_info_id) === String(entry.id)).length;
+
+                return (
+                  <div
+                    key={entry.id}
+                    className={`flex items-stretch gap-2 rounded-lg border p-space-sm ${String(activeEntryId) === String(entry.id) ? 'border-primary bg-primary-fixed' : 'border-surface-container'}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveEntryId(String(entry.id))}
+                      aria-pressed={String(activeEntryId) === String(entry.id)}
+                      aria-label={`Filter versions for ${entry.content_id}: ${entry.title}`}
+                      className="min-w-0 flex-1 rounded-md p-space-sm text-left transition-colors hover:bg-surface-container-low"
+                    >
+                      <span className="block font-code text-code font-semibold text-primary">{entry.content_id}</span>
+                      <span className="mt-1 block truncate font-label-md text-label-md font-semibold text-on-surface">{entry.title}</span>
+                      <span className="mt-1 block font-body-sm text-body-sm text-secondary">
+                        {entry.category} · {entryVersionCount} {entryVersionCount === 1 ? 'version' : 'versions'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => loadEntryIntoEditor(entry)}
+                      aria-label={`Edit ${entry.content_id}`}
+                      title={`Edit ${entry.content_id}`}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-lg text-secondary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
 
           <div className="mb-space-xl grid w-full grid-cols-1 gap-space-md sm:grid-cols-2 lg:grid-cols-4">
             {[
@@ -795,6 +947,7 @@ export default function Chatbot({
                       <tr key={version.id} className="transition-colors hover:bg-surface-container-low/50">
                         <td className="px-space-lg py-4">
                           <div className="font-label-lg text-label-lg text-on-surface">{version.title || 'Untitled version'}</div>
+                          <div className="font-body-sm text-body-sm text-secondary">{version.chatbot_info?.content_id}</div>
                         </td>
                         <td className="px-space-md py-4 font-body-sm text-body-sm text-on-surface">{version.category}</td>
                         <td className="px-space-md py-4">
@@ -841,10 +994,9 @@ export default function Chatbot({
                             <button
                               type="button"
                               onClick={() => deleteVersion(version)}
-                              disabled={isCurrentDeployment}
-                              title={isCurrentDeployment ? 'The currently deployed version cannot be deleted.' : 'Delete version'}
-                              aria-label={`Delete ${version.title}${isCurrentDeployment ? ' (currently deployed; unavailable)' : ''}`}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-error hover:bg-error-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-40"
+                              title="Move to Recently Deleted"
+                              aria-label={`Delete ${version.title}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-error hover:bg-error-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-error"
                             >
                               <Trash2 className="h-5 w-5" aria-hidden="true" />
                             </button>
