@@ -55,11 +55,9 @@ Route::get('/student/dashboard', function (Request $request) {
     ]);
 })->middleware(['auth', 'role:student'])->name('student.dashboard');
 
-// Registered students receive a short-lived attendance pass.
+// Registered students can view their programme registration and attendance status.
 Route::get('/student/registered-programmes', [\App\Http\Controllers\Attendance\StudentQrController::class, 'index'])
     ->middleware(['auth','role:student'])->name('student.registered-programmes');
-Route::get('/student/registered-programmes/{attendance}/qr', [\App\Http\Controllers\Attendance\StudentQrController::class, 'token'])
-    ->middleware(['auth','role:student','throttle:12,1'])->whereNumber('attendance');
 
 Route::get('/student/merit', function (Request $request) {
     $matric = $request->user()->matric_number;
@@ -428,7 +426,7 @@ Route::post(
 
 Route::middleware(['auth', 'role:staff,admin'])->group(function () {
     Route::get('/staff/live-attendance', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'index'])->name('staff.live-attendance.index');
-    Route::post('/staff/live-attendance/scan', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'scan'])->middleware('throttle:30,1');
+    Route::post('/staff/live-attendance/lookup', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'lookup'])->middleware('throttle:30,1');
     Route::post('/staff/live-attendance/confirm', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'confirm'])->middleware('throttle:30,1');
     Route::post('/staff/live-attendance/identity', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'assignIdentity'])->middleware('throttle:10,1');
     Route::get('/staff/live-attendance/photos/{user}', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'photo'])->name('staff.attendance.photo');

@@ -8,7 +8,6 @@ use App\Models\ProgrammeAttendance;
 use App\Models\StudentMeritAllocation;
 use App\Models\User;
 use App\Services\MeritAllocationService;
-use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -109,77 +108,130 @@ class StaffAttendanceController extends Controller
         return response()->file(Storage::disk('local')->path($user->student_photo_path), ['Cache-Control'=>'private, no-store']);
     }
 
-    private function verifyToken(string $token): array
+    /**
+     * Look up an imported registration for the selected programme.
+     * Lookup does not confirm attendance or award merit.
+     */
+    public function lookup(Request $request): JsonResponse
     {
-        try { $payload = json_decode(Crypt::decryptString($token), true, 512, JSON_THROW_ON_ERROR); }
-        catch (\Throwable $e) { throw ValidationException::withMessages(['token'=>'Invalid QR pass.']); }
-        if (($payload['v'] ?? null) !== 1 || !is_int($payload['attendance'] ?? null) || !is_int($payload['user'] ?? null) ||
-            !is_int($payload['issued'] ?? null) || ($payload['issued'] > now()->timestamp + 3) ||
-            (now()->timestamp - $payload['issued'] > 35)) {
-            throw ValidationException::withMessages(['token'=>'This QR pass has expired or is invalid.']);
-        }
-        $attendance = ProgrammeAttendance::with('activityApplication')->findOrFail($payload['attendance']);
-        $user = User::findOrFail($payload['user']);
-        if ($user->role !== 'student' || !$user->matric_number || $attendance->matric_number !== $user->matric_number) {
-            throw ValidationException::withMessages(['token'=>'The QR pass does not belong to the registered student.']);
+        $data = $request->validate([
+            'programme_id' => ['required', 'integer', Rule::exists('activity_applications', 'id')],
+            'matric_number' => ['required', 'string', 'max:40', 'regex:/^[A-Za-z0-9\/-]+$/'],
+        ]);
+        $matric = strtoupper(trim($data['matric_number']));
+        $attendance = ProgrammeAttendance::query()
+            ->with('activityApplication')
+            ->where('activity_application_id', $data['programme_id'])
+            ->where('matric_number', $matric)
+            ->first();
+
+        if (!$attendance) {
+            throw ValidationException::withMessages([
+                'matric_number' => 'This student is not registered for the selected programme.',
+            ]);
         }
         $programme = $attendance->activityApplication;
-        if (!$programme || !$programme->attendance_starts_at || !$programme->attendance_ends_at ||
-            !now()->betweenIncluded($programme->attendance_starts_at,$programme->attendance_ends_at)) {
-            throw ValidationException::withMessages(['token'=>'Outside this programme attendance window.']);
+        if (!$programme) {
+            throw ValidationException::withMessages(['programme_id' => 'Programme was not found.']);
         }
-        return [$attendance, $user];
-    }
+        $student = User::query()
+            ->where('role', 'student')
+            ->where('matric_number', $matric)
+            ->first();
+        $photo = $student?->student_photo_path && Storage::disk('local')->exists($student->student_photo_path);
 
-    public function scan(Request $request): JsonResponse
-    {
-        $data = $request->validate(['token'=>['required','string','max:6000']]);
-        [$attendance,$student] = $this->verifyToken($data['token']);
+        // This proof is tied to the exact programme, student, attendance and staff member.
+        // It is short-lived and cannot be used by a different staff account.
+        $proof = Crypt::encryptString(json_encode([
+            'v' => 2,
+            'attendance' => $attendance->id,
+            'programme' => $programme->id,
+            'matric' => $matric,
+            'staff' => $request->user()->id,
+            'looked_up_at' => now()->timestamp,
+        ], JSON_THROW_ON_ERROR));
+
         return response()->json([
-            'attendance_id'=>$attendance->id,
-            'student_name'=>$attendance->student_name,
-            'matric_number'=>$attendance->matric_number,
-            'role'=>$attendance->role,
-            'programme'=>$attendance->activityApplication->activity_name,
-            'attendance'=>$attendance->status,
-            'photo_url'=>$student->student_photo_path ? route('staff.attendance.photo',$student->id) : null,
-            // QR lifetime stays 35 seconds. Staff get a short-lived confirmation
-            // token after scanning so they have time to physically check the photo.
-            'confirmation_token'=>Crypt::encryptString(json_encode([
-                'v'=>1,'attendance'=>$attendance->id,'user'=>$student->id,
-                'staff'=>$request->user()->id,'scanned_at'=>now()->timestamp,
-            ], JSON_THROW_ON_ERROR)),
-        ])->header('Cache-Control','no-store');
+            'attendance_id' => $attendance->id,
+            'student_name' => $attendance->student_name,
+            'matric_number' => $matric,
+            'role' => $attendance->role,
+            'programme' => $programme->activity_name,
+            'attendance' => $attendance->status,
+            'photo_url' => $photo ? route('staff.attendance.photo', $student->id) : null,
+            'has_registered_photo' => (bool) $photo,
+            'confirmation_token' => $proof,
+        ])->header('Cache-Control', 'no-store');
     }
 
+    /**
+     * Only authenticated staff/admin may confirm attendance.
+     * The staff member must physically inspect the student's university ID.
+     * Attendance and merit are recorded atomically.
+     */
     public function confirm(Request $request, MeritAllocationService $merits): JsonResponse
     {
-        $data = $request->validate(['token'=>['required','string','max:6000']]);
-        try { $proof = json_decode(Crypt::decryptString($data['token']), true, 512, JSON_THROW_ON_ERROR); }
-        catch (\Throwable $e) { throw ValidationException::withMessages(['token'=>'Invalid staff verification token.']); }
-        if (($proof['v'] ?? null) !== 1 || !is_int($proof['attendance'] ?? null) ||
-            !is_int($proof['user'] ?? null) || ($proof['staff'] ?? null) !== $request->user()->id ||
-            !is_int($proof['scanned_at'] ?? null) || $proof['scanned_at'] > now()->timestamp + 3 ||
-            now()->timestamp - $proof['scanned_at'] > 120) {
-            throw ValidationException::withMessages(['token'=>'The staff verification expired. Scan the student QR again.']);
+        $data = $request->validate([
+            'token' => ['required', 'string', 'max:6000'],
+            'identity_verified' => ['required', 'accepted'],
+        ]);
+        try {
+            $proof = json_decode(Crypt::decryptString($data['token']), true, 512, JSON_THROW_ON_ERROR);
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages(['token' => 'Invalid staff verification. Search for the student again.']);
         }
-        $attendance = ProgrammeAttendance::findOrFail($proof['attendance']);
-        $student = User::findOrFail($proof['user']);
-        if ($student->role !== 'student' || !$student->matric_number || $student->matric_number !== $attendance->matric_number) {
-            throw ValidationException::withMessages(['token'=>'Student verification mismatch.']);
+        if (($proof['v'] ?? null) !== 2
+            || !is_int($proof['attendance'] ?? null)
+            || !is_int($proof['programme'] ?? null)
+            || !is_string($proof['matric'] ?? null)
+            || ($proof['staff'] ?? null) !== $request->user()->id
+            || !is_int($proof['looked_up_at'] ?? null)
+            || $proof['looked_up_at'] > now()->timestamp + 3
+            || now()->timestamp - $proof['looked_up_at'] > 120) {
+            throw ValidationException::withMessages([
+                'token' => 'Verification expired or invalid. Search for the student again.',
+            ]);
         }
-        if (!$student->student_photo_path || !Storage::disk('local')->exists($student->student_photo_path)) {
-            throw ValidationException::withMessages(['attendance'=>'Student has no registered photograph; identity cannot be verified.']);
-        }
-        $allocation = DB::transaction(function () use ($attendance,$merits,$request) {
-            $locked = ProgrammeAttendance::whereKey($attendance->id)->lockForUpdate()->firstOrFail();
-            if ($locked->status === 'confirmed') {
-                return StudentMeritAllocation::where('attendance_id',$locked->id)->firstOrFail();
+
+        $result = DB::transaction(function () use ($proof, $request, $merits) {
+            $attendance = ProgrammeAttendance::query()
+                ->whereKey($proof['attendance'])
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($attendance->activity_application_id !== $proof['programme']
+                || $attendance->matric_number !== $proof['matric']) {
+                throw ValidationException::withMessages(['token' => 'Student or programme mismatch.']);
             }
-            if ($locked->status !== 'pending') throw ValidationException::withMessages(['attendance'=>'Attendance cannot be confirmed from this status.']);
-            $locked->forceFill(['status'=>'confirmed','confirmed_at'=>now(),'verified_by'=>$request->user()->id])->save();
-            return $merits->awardForConfirmedAttendance($locked);
+            $programme = ActivityApplication::findOrFail($attendance->activity_application_id);
+            if (!$programme->attendance_starts_at || !$programme->attendance_ends_at
+                || !now()->betweenIncluded($programme->attendance_starts_at, $programme->attendance_ends_at)) {
+                throw ValidationException::withMessages([
+                    'attendance' => 'Attendance can only be confirmed during the configured attendance window.',
+                ]);
+            }
+            if ($attendance->status === 'confirmed') {
+                $existing = StudentMeritAllocation::query()->where('attendance_id', $attendance->id)->first();
+                return ['already_confirmed' => true, 'allocation' => $existing];
+            }
+            if ($attendance->status !== 'pending') {
+                throw ValidationException::withMessages(['attendance' => 'This attendance cannot be confirmed.']);
+            }
+
+            $attendance->forceFill([
+                'status' => 'confirmed',
+                'confirmed_at' => now(),
+                'verified_by' => $request->user()->id,
+            ])->save();
+            $allocation = $merits->awardForConfirmedAttendance($attendance);
+            return ['already_confirmed' => false, 'allocation' => $allocation];
         });
-        return response()->json(['success'=>true,'merit_type'=>$allocation->meritType?->name,'points_awarded'=>$allocation->points_awarded]);
+
+        return response()->json([
+            'success' => true,
+            'already_confirmed' => $result['already_confirmed'],
+            'merit_type' => $result['allocation']?->meritType?->name,
+            'points_awarded' => $result['allocation']?->points_awarded,
+        ])->header('Cache-Control', 'no-store');
     }
 }
