@@ -55,26 +55,29 @@ Route::get('/student/dashboard', function (Request $request) {
     ]);
 })->middleware(['auth', 'role:student'])->name('student.dashboard');
 
-Route::get('/student/merit', function (Request $request) {
-    $participations = ActivityParticipation::query()
-        ->whereRaw('LOWER(student_email) = ?', [mb_strtolower($request->user()->email)])
-        ->with('activityApplication:id,activity_name')
-        ->orderByDesc('academic_year')
-        ->orderByDesc('semester')
-        ->orderByDesc('id')
-        ->get([
-            'id',
-            'activity_application_id',
-            'academic_year',
-            'semester',
-            'role',
-            'merit_allocation',
-        ]);
+// Registered students receive a short-lived attendance pass.
+Route::get('/student/registered-programmes', [\App\Http\Controllers\Attendance\StudentQrController::class, 'index'])
+    ->middleware(['auth','role:student'])->name('student.registered-programmes');
+Route::get('/student/registered-programmes/{attendance}/qr', [\App\Http\Controllers\Attendance\StudentQrController::class, 'token'])
+    ->middleware(['auth','role:student','throttle:12,1'])->whereNumber('attendance');
 
+Route::get('/student/merit', function (Request $request) {
+    $matric = $request->user()->matric_number;
+    $awards = $matric ? \App\Models\StudentMeritAllocation::query()
+        ->where('matric_number',$matric)
+        ->with('activityApplication:id,activity_name', 'meritType:id,name,code')
+        ->orderByDesc('awarded_at')->get() : collect();
     return Inertia::render('Student/Merit', [
-        'participations' => $participations,
-        'totalMerit' => $participations->sum('merit_allocation'),
-        'activityCount' => $participations->pluck('activity_application_id')->unique()->count(),
+        'participations' => $awards->map(fn ($a) => [
+            'id' => $a->id,
+            'activity_application' => ['activity_name' => $a->activityApplication?->activity_name],
+            'academic_year' => $a->awarded_at?->format('Y'),
+            'semester' => '—',
+            'role' => $a->meritType?->name ?? 'Merit',
+            'merit_allocation' => $a->points_awarded,
+        ]),
+        'totalMerit' => $awards->sum('points_awarded'),
+        'activityCount' => $awards->pluck('activity_application_id')->unique()->count(),
         'studentName' => $request->user()->name,
     ]);
 })->middleware(['auth', 'role:student'])->name('student.merit');
@@ -421,6 +424,15 @@ Route::post(
      [HostelAvailabilityController::class, 'restore']
  )->name('admin.hostel.beds.restrictions.restore');
 
+});
+
+Route::middleware(['auth', 'role:staff,admin'])->group(function () {
+    Route::get('/staff/live-attendance', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'index'])->name('staff.live-attendance.index');
+    Route::post('/staff/live-attendance/scan', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'scan'])->middleware('throttle:30,1');
+    Route::post('/staff/live-attendance/confirm', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'confirm'])->middleware('throttle:30,1');
+    Route::post('/staff/live-attendance/identity', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'assignIdentity'])->middleware('throttle:10,1');
+    Route::get('/staff/live-attendance/photos/{user}', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'photo'])->name('staff.attendance.photo');
+    Route::patch('/staff/live-attendance/programmes/{programme}/window', [\App\Http\Controllers\Attendance\StaffAttendanceController::class, 'setWindow']);
 });
 
 Route::middleware(['auth', 'role:staff,admin'])->group(function () {

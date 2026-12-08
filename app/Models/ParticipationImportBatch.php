@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class ParticipationImportBatch extends Model
 {
     protected $fillable = [
-        'academic_session_id', 'type', 'original_filename',
+        'academic_session_id', 'activity_application_id', 'type', 'original_filename',
         'activity_name', 'activity_date', 'imported_count', 'duplicate_count', 'invalid_count',
     ];
 
@@ -28,5 +28,10 @@ class ParticipationImportBatch extends Model
     public function committees(): HasMany
     {
         return $this->hasMany(StudentCommitteePosition::class, 'import_batch_id');
+    }
+
+    public function activityApplication()
+    {
+        return $this->belongsTo(ActivityApplication::class);
     }
 }

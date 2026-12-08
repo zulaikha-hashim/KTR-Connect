@@ -5,6 +5,7 @@ const sharedNavigation = [
     title: 'Student Resident',
     items: [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
+      { label: 'Registered Programmes', icon: 'qr_code_2', path: 'student-programmes', href: '/student/registered-programmes' },
       { label: 'View my merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
       { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/pic-directory' },
     ],
@@ -14,6 +15,7 @@ const sharedNavigation = [
     items: [
       { label: 'Dashboard', icon: 'space_dashboard', path: 'staff-dashboard', href: '/staff/dashboard' },
       { label: 'Manage Activities & Paperwork', icon: 'post_add', path: 'manage-activities-and-proposals', href: '/' },
+      { label: 'Live Attendance Tracking', icon: 'qr_code_scanner', path: 'live-attendance', href: '/staff/live-attendance' },
       { label: 'Record Participation (CSV/Excel)', icon: 'table_view', path: 'participation-records', href: '/staff/participation-records' },
       { label: 'Upload Student Data (CSV)', icon: 'upload_file', path: 'upload-student-data', href: '/admin/students/upload', status: 'archived' },
       { label: 'Merit Status Reports', icon: 'summarize', path: 'staff-merit-analytics-reports', href: '#' },

@@ -17,18 +17,19 @@ const blankRecord = { matric_number: '', student_name: '', activity_name: '', ac
 const inputClass = 'mt-1 w-full rounded-lg border border-surface-container bg-surface-container-low p-3 text-on-surface';
 function Icon({ children }) { return <span className="material-symbols-outlined">{children}</span>; }
 
-function UploadBox({ kind, title, explanation, sessionId }) {
+function UploadBox({ kind, title, explanation, sessionId, programmeName, programmeDate, attendanceStart, attendanceEnd }) {
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [localError, setLocalError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [mapping, setMapping] = useState({matric:'', name:'', position:''});
 
   const changeFile = (event) => {
     const next = event.target.files?.[0] ?? null;
     setLocalError('');
-    if (next && !/\.(csv|xls|xlsx)$/i.test(next.name)) {
-      setLocalError('Select a CSV or Excel (.xls/.xlsx) file.');
+    if (next && !/\.(csv|xls|xlsx|ods)$/i.test(next.name)) {
+      setLocalError('Select a CSV, Excel (.xls/.xlsx), or ODS file.');
       setFile(null);
       event.target.value = '';
       return;
@@ -45,8 +46,19 @@ function UploadBox({ kind, title, explanation, sessionId }) {
   const submit = (event) => {
     event.preventDefault();
     if (!file || !sessionId || uploading) return;
+    if (!programmeName.trim() || !programmeDate || !attendanceStart || !attendanceEnd) {
+      setLocalError('Enter the programme name, date, and attendance window before uploading.');
+      return;
+    }
     const payload = new FormData();
     payload.append('academic_session_id', String(sessionId));
+    payload.append('activity_name', programmeName.trim());
+    payload.append('activity_date', programmeDate);
+    payload.append('attendance_starts_at', attendanceStart);
+    payload.append('attendance_ends_at', attendanceEnd);
+    if (mapping.matric.trim()) payload.append('matric_column', mapping.matric.trim());
+    if (mapping.name.trim()) payload.append('name_column', mapping.name.trim());
+    if (kind === 'committee' && mapping.position.trim()) payload.append('position_column', mapping.position.trim());
     payload.append('file', file);
     setUploading(true);
     setLocalError('');
@@ -54,7 +66,7 @@ function UploadBox({ kind, title, explanation, sessionId }) {
       forceFormData: true,
       preserveScroll: true,
       onProgress: (e) => setProgress(e.percentage ?? 0),
-      onError: (errors) => setLocalError(errors.file || errors.academic_session_id || 'The upload could not be completed.'),
+      onError: (errors) => setLocalError(errors.file || errors.activity_name || errors.activity_date || errors.attendance_starts_at || errors.attendance_ends_at || errors.academic_session_id || 'The upload could not be completed.'),
       onSuccess: () => { setFile(null); if (inputRef.current) inputRef.current.value = ''; },
       onFinish: () => setUploading(false),
     });
@@ -74,17 +86,18 @@ function UploadBox({ kind, title, explanation, sessionId }) {
           </a>
         ))}
       </div>
+      <details className="mt-4 rounded-lg border border-surface-container p-3 text-sm"><summary className="cursor-pointer font-semibold">Unusual Google Forms headings? Map columns manually</summary><p className="mt-2 text-secondary">Leave blank to recognize common headings automatically. For other forms, enter the exact question title from the first row.</p><div className="mt-3 grid gap-2"><input className={inputClass} placeholder="Matric heading (e.g. No. Matrik)" value={mapping.matric} onChange={e=>setMapping(x=>({...x,matric:e.target.value}))}/><input className={inputClass} placeholder="Name heading (e.g. Full Name)" value={mapping.name} onChange={e=>setMapping(x=>({...x,name:e.target.value}))}/>{kind === 'committee' && <input className={inputClass} placeholder="Position heading (e.g. Jawatan)" value={mapping.position} onChange={e=>setMapping(x=>({...x,position:e.target.value}))}/>}</div></details>
       <form onSubmit={submit} className="mt-5">
         <label htmlFor={`upload-${kind}`} className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-surface-container-low p-8 text-center">
           <Icon>file_upload</Icon>
           <span className="font-semibold text-on-surface">Choose CSV / Excel file</span>
-          <span className="text-xs text-secondary">CSV, XLS or XLSX · Maximum 10 MB</span>
+          <span className="text-xs text-secondary">CSV, XLS, XLSX or ODS · Maximum 10 MB</span>
         </label>
-        <input id={`upload-${kind}`} ref={inputRef} type="file" accept=".csv,.xls,.xlsx" onChange={changeFile} className="sr-only" />
+        <input id={`upload-${kind}`} ref={inputRef} type="file" accept=".csv,.xls,.xlsx,.ods" onChange={changeFile} className="sr-only" />
         {file && <p className="mt-3 break-all text-sm text-on-surface">Selected: {file.name}</p>}
         {localError && <p role="alert" className="mt-3 text-sm text-red-600">{localError}</p>}
         {uploading && <p className="mt-2 text-sm text-secondary">Uploading: {progress}%</p>}
-        <button disabled={!file || !sessionId || uploading} type="submit" className="mt-5 w-full rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-50">
+        <button disabled={!file || !sessionId || !programmeName.trim() || !programmeDate || !attendanceStart || !attendanceEnd || uploading} type="submit" className="mt-5 w-full rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-50">
           {uploading ? 'Importing...' : `Import ${title}`}
         </button>
       </form>
@@ -178,6 +191,10 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
 const defaultFilter = { search: '', sort: 'activity_date', direction: 'desc', batch: 'all' };
 
 export default function StudentParticipation({ sessions = [], selectedSession = null, participations, committees, filters = {}, importReport = null, notice = null, batches = [] }) {
+  const [programmeName, setProgrammeName] = useState('');
+  const [programmeDate, setProgrammeDate] = useState('');
+  const [attendanceStart, setAttendanceStart] = useState('');
+  const [attendanceEnd, setAttendanceEnd] = useState('');
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(blankRecord);
   const [editError, setEditError] = useState({});
@@ -286,6 +303,40 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.is_current ? ' (Current)' : ''}</option>)}
         </select>
       </div>
+      <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm" aria-labelledby="programme-info-title">
+        <div className="flex items-center gap-3">
+          <Icon>event</Icon>
+          <h2 id="programme-info-title" className="font-headline-sm font-bold text-on-surface">Programme Information</h2>
+        </div>
+        <p className="mt-2 text-sm text-on-surface-variant">Enter the programme details once. Both upload boxes will use these values.</p>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div>
+            <label htmlFor="programme-name" className="block text-sm font-semibold text-on-surface">Programme / Activity Name</label>
+            <input
+              id="programme-name"
+              type="text"
+              value={programmeName}
+              onChange={(event) => setProgrammeName(event.target.value)}
+              placeholder="e.g. KTR Gotong-Royong 2026"
+              maxLength={255}
+              className={inputClass}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="programme-date" className="block text-sm font-semibold text-on-surface">Activity Date</label>
+            <input
+              id="programme-date"
+              type="date"
+              value={programmeDate}
+              onChange={(event) => setProgrammeDate(event.target.value)}
+              className={inputClass}
+              required
+            />
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-on-surface-variant">These details take priority over the activity name and date in your existing spreadsheets. Google Forms column mapping will be added in the next phase.</p>
+      </section>
       {notice && <div role="status" className="mt-5 rounded-lg bg-green-100 p-4 text-green-800">{notice}</div>}
       {importReport && <section role="status" className="mt-6 rounded-xl bg-surface-container-lowest p-5 shadow-sm">
         <h2 className="font-headline-sm font-bold">Import Results — {importReport.type === 'committee' ? 'Committee Positions' : 'Participation'}</h2>
@@ -301,9 +352,10 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           <p className="mt-2 text-xs text-secondary">Showing up to 100 row errors. Fix those rows and upload again; previously imported rows will be skipped as duplicates.</p>
         </div>}
       </section>}
+      <section className="mt-4 grid gap-4 rounded-xl bg-surface-container-lowest p-5 shadow-sm md:grid-cols-2"><label className="font-semibold">Attendance Window Opens<input type="datetime-local" className={inputClass} value={attendanceStart} onChange={e=>setAttendanceStart(e.target.value)}/></label><label className="font-semibold">Attendance Window Closes<input type="datetime-local" className={inputClass} value={attendanceEnd} onChange={e=>setAttendanceEnd(e.target.value)}/></label><p className="text-sm text-secondary md:col-span-2">Students can display their rotating QR pass only within this window. Enter the programme name and date above, then import one or more activity files.</p></section>
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <UploadBox key={`participation-${selectedSession}`} kind="participation" title="Participation Records" explanation="Upload students who participated in activities." sessionId={selectedSession} />
-        <UploadBox key={`committee-${selectedSession}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} />
+        <UploadBox key={`participation-${selectedSession}`} kind="participation" title="Participation Records" explanation="Upload students who participated in activities." sessionId={selectedSession} programmeName={programmeName} programmeDate={programmeDate} attendanceStart={attendanceStart} attendanceEnd={attendanceEnd} />
+        <UploadBox key={`committee-${selectedSession}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} programmeName={programmeName} programmeDate={programmeDate} attendanceStart={attendanceStart} attendanceEnd={attendanceEnd} />
       </div>
       <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
         <h2 className="font-headline-sm font-bold text-on-surface">Uploaded Activity Files ({batches.length})</h2>

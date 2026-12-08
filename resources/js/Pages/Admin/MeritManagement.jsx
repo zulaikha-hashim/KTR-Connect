@@ -73,7 +73,7 @@ export default function MeritManagement({ meritTypes = [] }) {
     } = useForm({
         name: '',
         code: '',
-        points: 2,
+        points: 1,
         badge_color: 'red',
     });
 
@@ -98,7 +98,7 @@ export default function MeritManagement({ meritTypes = [] }) {
         setData((prev) => ({
             ...prev,
             badge_color: color,
-            points: color === 'red' ? 2 : 1,
+            points: color === 'red' ? 1 : 2,
         }));
     };
 
@@ -183,7 +183,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                     </p>
                     <h1 className="text-2xl font-bold text-slate-900 mt-1">Merit Management</h1>
                     <p className="text-sm text-slate-600 mt-0.5">
-                        Create, update, and manage student merit types (Red = 2 Points, Blue = 1 Point).
+                        Create, update, and manage student merit types (Merit Merah = 1 Point, Merit Biru = 2 Points).
                     </p>
                 </div>
 
@@ -272,8 +272,8 @@ export default function MeritManagement({ meritTypes = [] }) {
                                     onChange={(e) => handleColorChange(e.target.value)}
                                     className="w-full h-10 px-3 rounded-lg bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-[#8a1538]"
                                 >
-                                    <option value="red">Red (2 Points)</option>
-                                    <option value="blue">Blue (1 Point)</option>
+                                    <option value="red">Red (1 Point)</option>
+                                    <option value="blue">Blue (2 Points)</option>
                                 </select>
                                 {errors.badge_color && (
                                     <p className="text-xs text-red-600 mt-1">{errors.badge_color}</p>
@@ -362,8 +362,8 @@ export default function MeritManagement({ meritTypes = [] }) {
                                             colSpan="6"
                                             className="py-10 px-4 text-center text-xs text-slate-500"
                                         >
-                                            No merit types found. Use the form above to add Red (2 points)
-                                            or Blue (1 point).
+                                            No merit types found. Use the form above to add Merit Merah (1 point)
+                                            or Blue (2 points).
                                         </td>
                                     </tr>
                                 ) : (

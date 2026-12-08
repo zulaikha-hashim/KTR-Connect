@@ -39,6 +39,8 @@ class ActivityApplication extends Model
     {
         return [
             'start_at' => 'datetime',
+            'attendance_starts_at' => 'datetime',
+            'attendance_ends_at' => 'datetime',
             'end_at' => 'datetime',
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',
@@ -51,6 +53,11 @@ class ActivityApplication extends Model
     protected $hidden = [
         'proposal_document_path',
     ];
+
+    public function attendances(): HasMany
+    {
+        return $this->hasMany(ProgrammeAttendance::class);
+    }
 
     public function felo(): BelongsTo
     {

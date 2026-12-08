@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StudentParticipation extends Model
 {
-    protected $fillable = ['academic_session_id', 'import_batch_id', 'matric_number', 'student_name', 'activity_name', 'activity_date'];
+    protected $fillable = ['academic_session_id', 'activity_application_id', 'import_batch_id', 'matric_number', 'student_name', 'activity_name', 'activity_date'];
 
     protected $casts = ['activity_date' => 'date:Y-m-d'];
 
@@ -19,5 +19,10 @@ class StudentParticipation extends Model
     public function academicSession(): BelongsTo
     {
         return $this->belongsTo(AcademicSession::class);
+    }
+
+    public function activityApplication()
+    {
+        return $this->belongsTo(ActivityApplication::class);
     }
 }

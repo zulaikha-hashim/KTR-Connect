@@ -25,6 +25,8 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'matric_number',
+        'student_photo_path',
     ];
 
     /**

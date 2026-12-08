@@ -22,10 +22,10 @@ class MeritTypeController extends Controller
             'name' => 'required|string|max:255',
             'code' => 'required|string|max:50|unique:merit_types,code',
             'badge_color' => 'required|in:red,blue',
+            'points' => 'required|integer|between:1,1000',
         ]);
 
         $validated['code'] = strtoupper(trim($validated['code']));
-        $validated['points'] = $validated['badge_color'] === 'red' ? 2 : 1;
 
         MeritType::create($validated);
 
@@ -38,10 +38,10 @@ class MeritTypeController extends Controller
             'name' => 'required|string|max:255',
             'code' => 'required|string|max:50|unique:merit_types,code,' . $meritType->id,
             'badge_color' => 'required|in:red,blue',
+            'points' => 'required|integer|between:1,1000',
         ]);
 
         $validated['code'] = strtoupper(trim($validated['code']));
-        $validated['points'] = $validated['badge_color'] === 'red' ? 2 : 1;
 
         $meritType->update($validated);
 
