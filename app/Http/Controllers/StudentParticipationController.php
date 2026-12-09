@@ -10,6 +10,7 @@ use App\Models\ActivityApplication;
 use App\Models\ParticipationImportBatch;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
+use App\Models\ProgrammeAttendance;
 use App\Support\ParticipationText;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -43,6 +44,15 @@ class StudentParticipationController extends Controller
         $sessionId = (int) $request->query('session', $default);
         if (!$sessions->contains('id', $sessionId)) $sessionId = (int) $default;
 
+        // Summarize registration readiness for the staff-verified attendance page.
+        $attendanceCounts = ProgrammeAttendance::query()
+            ->select('activity_application_id')
+            ->selectRaw('COUNT(*) AS registered_count')
+            ->selectRaw("SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed_count")
+            ->groupBy('activity_application_id')
+            ->get()
+            ->keyBy('activity_application_id');
+
         $batches = ParticipationImportBatch::query()
             ->where('academic_session_id', $sessionId)
             ->withCount(['participations', 'committees'])
@@ -56,6 +66,9 @@ class StudentParticipationController extends Controller
                 'activity_date' => $b->activity_date?->format('Y-m-d'),
                 'imported_count' => $b->imported_count,
                 'remaining_count' => $b->type === 'committee' ? $b->committees_count : $b->participations_count,
+                'activity_application_id' => $b->activity_application_id,
+                'attendance_registered' => $b->activity_application_id ? (int) ($attendanceCounts->get($b->activity_application_id)?->registered_count ?? 0) : 0,
+                'attendance_confirmed' => $b->activity_application_id ? (int) ($attendanceCounts->get($b->activity_application_id)?->confirmed_count ?? 0) : 0,
                 'created_at' => $b->created_at?->format('d M Y, h:i A'),
             ]);
 
@@ -361,6 +374,67 @@ class StudentParticipationController extends Controller
         }
     }
 
+    /**
+     * Prepare an older tracked upload for staff-verified attendance.
+     * Only registrations from this source batch are linked. No merit is awarded.
+     */
+    public function prepareBatchAttendance(Request $request, int $batch): RedirectResponse
+    {
+        $file = ParticipationImportBatch::findOrFail($batch);
+        if ($file->activity_application_id) {
+            app(AttendanceRegistrationService::class)->syncProgramme((int) $file->activity_application_id);
+            return back()->with('notice', 'Attendance registrations refreshed. Open Live Attendance to check students in.');
+        }
+
+        $model = $this->modelFor($file->type);
+        $records = $model::query()->where('import_batch_id', $file->id)->get();
+        if ($records->isEmpty()) {
+            throw ValidationException::withMessages(['file' => 'This upload contains no remaining student records.']);
+        }
+        if ($records->contains(fn ($r) => $r->activity_application_id !== null)) {
+            throw ValidationException::withMessages(['file' => 'Some records are already linked to another programme. Review them before preparing attendance.']);
+        }
+        if ($records->contains(fn ($r) =>
+            (int) $r->academic_session_id !== (int) $file->academic_session_id
+            || ParticipationText::normalize($r->activity_name, true) !== $normalizedName
+            || $r->activity_date?->format('Y-m-d') !== $file->activity_date?->format('Y-m-d')
+        )) {
+            throw ValidationException::withMessages(['file' => 'This upload contains inconsistent programme details. Correct the records first.']);
+        }
+
+        $session = AcademicSession::findOrFail($file->academic_session_id);
+        $normalizedName = ParticipationText::normalize($file->activity_name, true);
+        $programmeMatches = ActivityApplication::query()
+            ->whereDate('start_at', $file->activity_date?->format('Y-m-d'))
+            ->get()
+            ->filter(fn ($p) =>
+                ParticipationText::normalize($p->activity_name ?? '', true) === $normalizedName
+                && (!$p->academic_year || $p->academic_year === $session->name)
+            );
+        if ($programmeMatches->count() > 1) {
+            throw ValidationException::withMessages(['file' => 'Multiple programmes match this upload. Resolve them in Activity Management before linking.']);
+        }
+
+        $created = DB::transaction(function () use ($file, $model, $normalizedName, $session, $programmeMatches, $request) {
+            $programme = $programmeMatches->first() ?: ActivityApplication::create([
+                'activity_name' => $normalizedName,
+                'academic_year' => $session->name,
+                'felo_id' => $request->user()->id,
+                'start_at' => Carbon::parse($file->activity_date)->setTime(9, 0),
+                'end_at' => Carbon::parse($file->activity_date)->endOfDay(),
+                'organization' => 'Registration-only (KTR-Connect)',
+                'status' => 'draft',
+            ]);
+            $model::query()->where('import_batch_id', $file->id)
+                ->whereNull('activity_application_id')
+                ->update(['activity_application_id' => $programme->id]);
+            $file->update(['activity_application_id' => $programme->id]);
+            return app(AttendanceRegistrationService::class)->syncProgramme($programme->id);
+        });
+
+        return back()->with('notice', "Upload linked to a programme; {$created} new pending attendance registration(s) prepared. Set the check-in window on Live Attendance.");
+    }
+
     public function update(Request $request, string $type, int $record): RedirectResponse
     {
         $model = $this->modelFor($type);
@@ -383,7 +457,14 @@ class StudentParticipationController extends Controller
         if ($existing) return back()->withErrors(['matric_number' => 'This participation record already exists.']);
         $this->guardAttendanceDeletion(collect([$item]));
         try {
-            $item->update($data);
+            DB::transaction(function () use ($item, $data) {
+                $item->update($data);
+                // Keep the pending attendance list consistent after staff edit a registration.
+                // Confirmed attendance/merit edits are blocked above.
+                if ($item->activity_application_id) {
+                    app(AttendanceRegistrationService::class)->syncProgramme((int) $item->activity_application_id);
+                }
+            });
         } catch (UniqueConstraintViolationException $e) {
             return back()->withErrors(['matric_number' => 'This would duplicate an existing record.']);
         }

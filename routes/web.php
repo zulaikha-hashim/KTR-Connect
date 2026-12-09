@@ -472,6 +472,13 @@ Route::middleware(['auth', 'role:staff,admin'])->group(function () {
   ->name('staff.participation.destroy-all');
 
  // Delete records from one uploaded file
+ // Prepare pending attendance for an older tracked upload.
+ Route::post(
+     '/staff/participation-records/uploads/{batch}/prepare-attendance',
+     [StudentParticipationController::class, 'prepareBatchAttendance']
+ )->whereNumber('batch')
+  ->name('staff.participation.uploads.prepare-attendance');
+
  Route::delete(
      '/staff/participation-records/uploads/{batch}',
      [StudentParticipationController::class, 'destroyBatch']

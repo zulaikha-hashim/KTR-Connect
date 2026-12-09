@@ -206,6 +206,8 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
   const [deleteError, setDeleteError] = useState('');
   const [deletingNow, setDeletingNow] = useState(false);
   const [deletingBatch, setDeletingBatch] = useState(null);
+  const [preparingBatchId, setPreparingBatchId] = useState(null);
+  const [prepareError, setPrepareError] = useState('');
   const [batchConfirmation, setBatchConfirmation] = useState('');
   const selected = sessions.find((s) => Number(s.id) === Number(selectedSession));
 
@@ -277,6 +279,17 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
     });
   };
 
+  const prepareAttendance = (batch) => {
+    if (preparingBatchId !== null) return;
+    setPreparingBatchId(batch.id);
+    setPrepareError('');
+    router.post(`/staff/participation-records/uploads/${batch.id}/prepare-attendance`, {}, {
+      preserveScroll: true,
+      onError: errors => setPrepareError(Object.values(errors).join(' ') || 'Could not prepare attendance for this upload.'),
+      onFinish: () => setPreparingBatchId(null),
+    });
+  };
+
   const confirmDeleteBatch = () => {
     if (!deletingBatch || batchConfirmation !== 'DELETE' || deletingNow) return;
     setDeletingNow(true);
@@ -294,7 +307,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
       <header className="border-b border-surface-container py-space-lg">
         <p className="text-sm font-semibold uppercase tracking-wider text-primary">Felo & Staff Operations</p>
         <h1 className="mt-2 font-headline-lg font-bold text-on-surface">Record Participation (CSV/Excel)</h1>
-        <p className="mt-2 text-on-surface-variant">Import, search, sort, edit and delete participation or committee records.</p>
+        <p className="mt-2 text-on-surface-variant">Import registered students, prepare pending attendance, and manage participation or committee records. Staff confirm attendance in Live Attendance Tracking.</p>
       </header>
       <div className="mt-6 max-w-sm">
         <label htmlFor="participation-session" className="block font-semibold text-on-surface">Academic Session</label>
@@ -335,7 +348,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
             />
           </div>
         </div>
-        <p className="mt-3 text-xs text-on-surface-variant">These details take priority over the activity name and date in your existing spreadsheets. Google Forms column mapping will be added in the next phase.</p>
+        <p className="mt-3 text-xs text-on-surface-variant">These details identify the programme for both existing spreadsheet templates and Google Forms exports. Uploading registers students only; it does not award merit.</p>
       </section>
       {notice && <div role="status" className="mt-5 rounded-lg bg-green-100 p-4 text-green-800">{notice}</div>}
       {importReport && <section role="status" className="mt-6 rounded-xl bg-surface-container-lowest p-5 shadow-sm">
@@ -344,6 +357,8 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           {[['Rows processed', importReport.processed], ['Imported', importReport.imported], ['Duplicates skipped', importReport.duplicates], ['Invalid', importReport.invalid]].map(([label, number]) =>
             <div key={label} className="rounded-lg bg-surface-container-low p-3"><div className="text-2xl font-bold">{number}</div><div className="text-sm text-secondary">{label}</div></div>)}
         </div>
+        <p className="mt-3 text-sm text-on-surface-variant">{importReport.attendance_created ?? 0} new pending attendance registration(s) created. Existing registrations may already be present. No merit is awarded from uploads.</p>
+        {importReport.programme_id && <a href={`/staff/live-attendance?programme=${importReport.programme_id}`} className="mt-2 inline-block font-semibold text-primary underline">View programme attendance</a>}
         {importReport.errors?.length > 0 && <div className="mt-4">
           <h3 className="font-semibold">Rows needing correction</h3>
           <ul className="mt-2 max-h-64 list-disc overflow-y-auto pl-6 text-sm text-red-700">
@@ -352,7 +367,11 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           <p className="mt-2 text-xs text-secondary">Showing up to 100 row errors. Fix those rows and upload again; previously imported rows will be skipped as duplicates.</p>
         </div>}
       </section>}
-      <section className="mt-4 grid gap-4 rounded-xl bg-surface-container-lowest p-5 shadow-sm md:grid-cols-2"><label className="font-semibold">Attendance Window Opens<input type="datetime-local" className={inputClass} value={attendanceStart} onChange={e=>setAttendanceStart(e.target.value)}/></label><label className="font-semibold">Attendance Window Closes<input type="datetime-local" className={inputClass} value={attendanceEnd} onChange={e=>setAttendanceEnd(e.target.value)}/></label><p className="text-sm text-secondary md:col-span-2">Students can display their rotating QR pass only within this window. Enter the programme name and date above, then import one or more activity files.</p></section>
+      <section className="mt-4 grid gap-4 rounded-xl bg-surface-container-lowest p-5 shadow-sm md:grid-cols-2"><label className="font-semibold">Attendance Window Opens<input type="datetime-local" className={inputClass} value={attendanceStart} onChange={e=>setAttendanceStart(e.target.value)}/></label><label className="font-semibold">Attendance Window Closes<input type="datetime-local" className={inputClass} value={attendanceEnd} onChange={e=>setAttendanceEnd(e.target.value)}/></label><p className="text-sm text-secondary md:col-span-2">Staff can confirm attendance only during this window using matric-number lookup and physical university ID verification. No QR code is required. You can adjust the window later on the Live Attendance page.</p></section>
+      <div className="mt-5 rounded-xl border border-surface-container bg-surface-container-lowest p-4 text-sm text-on-surface-variant">
+        <strong>How check-in works:</strong> Import students here → Open Live Attendance → Choose the programme → Search matric number → Check the student's physical ID → Confirm attendance. Merit is awarded only after confirmation.
+        <a href="/staff/live-attendance" className="ml-2 inline-flex font-semibold text-primary underline">Open Live Attendance</a>
+      </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <UploadBox key={`participation-${selectedSession}`} kind="participation" title="Participation Records" explanation="Upload students who participated in activities." sessionId={selectedSession} programmeName={programmeName} programmeDate={programmeDate} attendanceStart={attendanceStart} attendanceEnd={attendanceEnd} />
         <UploadBox key={`committee-${selectedSession}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} programmeName={programmeName} programmeDate={programmeDate} attendanceStart={attendanceStart} attendanceEnd={attendanceEnd} />
@@ -360,13 +379,14 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
       <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
         <h2 className="font-headline-sm font-bold text-on-surface">Uploaded Activity Files ({batches.length})</h2>
         <p className="mt-2 text-sm text-on-surface-variant">
-          Each upload is tracked separately. Delete File Records removes only student rows first imported from that file.
+          Each upload is tracked separately. Delete File Records removes only student rows first imported from that file, and is blocked if attendance or merit has already been confirmed.
           Files uploaded before this feature was installed are shown as Legacy records and have no original file history.
         </p>
+        {prepareError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{prepareError}</p>}
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-surface-container-low"><tr>
-              {['File / Activity', 'Category', 'Activity Date', 'Remaining Records', 'Uploaded', 'Actions'].map((h) => <th className="p-3" key={h}>{h}</th>)}
+              {['File / Activity', 'Category', 'Activity Date', 'Remaining Records', 'Attendance', 'Uploaded', 'Actions'].map((h) => <th className="p-3" key={h}>{h}</th>)}
             </tr></thead>
             <tbody>
               {batches.map((b) => <tr key={b.id} className="border-b border-surface-container">
@@ -374,11 +394,20 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
                 <td className="p-3">{b.type === 'committee' ? 'Committee' : 'Participation'}</td>
                 <td className="p-3">{b.activity_date}</td>
                 <td className="p-3">{b.remaining_count}</td>
+                <td className="p-3">
+                  {b.activity_application_id
+                    ? <div><span className="font-semibold text-green-700">Linked</span><div className="text-xs text-secondary">{b.attendance_confirmed}/{b.attendance_registered} confirmed in programme</div></div>
+                    : <span className="text-amber-700">Needs attendance setup</span>}
+                </td>
                 <td className="p-3">{b.created_at}</td>
-                <td className="p-3"><button type="button" className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700"
-                  onClick={() => { setDeletingBatch(b); setBatchConfirmation(''); setDeleteError(''); }}>
-                  Delete File Records
-                </button></td>
+                <td className="p-3"><div className="flex flex-wrap items-center gap-2">
+                  {b.activity_application_id
+                    ? <a className="rounded-lg bg-surface-container-low px-3 py-2 font-semibold text-primary" href={`/staff/live-attendance?programme=${b.activity_application_id}`}>Live Attendance</a>
+                    : <button type="button" disabled={preparingBatchId !== null} onClick={() => prepareAttendance(b)}
+                        className="rounded-lg bg-primary px-3 py-2 font-semibold text-on-primary disabled:opacity-50">{preparingBatchId === b.id ? 'Preparing...' : 'Prepare Attendance'}</button>}
+                  <button type="button" className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700"
+                    onClick={() => { setDeletingBatch(b); setBatchConfirmation(''); setDeleteError(''); }}>Delete File Records</button>
+                </div></td>
               </tr>)}
             </tbody>
           </table>

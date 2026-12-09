@@ -28,8 +28,35 @@ class StaffAttendanceController extends Controller
         return ['name' => $merit?->name ?? "Not configured ({$code})", 'points' => $merit?->points, 'code' => $code];
     }
 
+    /**
+     * Close unchecked registrations after their programme's attendance window.
+     * This is idempotent and deliberately never changes confirmed records.
+     */
+    private function syncExpiredAttendance(?ActivityApplication $programme): void
+    {
+        if (!$programme || !$programme->attendance_ends_at
+            || now()->lessThanOrEqualTo($programme->attendance_ends_at)) {
+            return;
+        }
+
+        ProgrammeAttendance::query()
+            ->where('activity_application_id', $programme->id)
+            ->where('status', 'pending')
+            ->update(['status' => 'absent']);
+    }
+
     public function index(Request $request): Response
     {
+        // Sync any expired programmes before calculating counts for the dashboard.
+        $expiredProgrammes = ActivityApplication::query()
+            ->whereHas('attendances', fn ($q) => $q->where('status', 'pending'))
+            ->whereNotNull('attendance_ends_at')
+            ->where('attendance_ends_at', '<', now())
+            ->get();
+        foreach ($expiredProgrammes as $expiredProgramme) {
+            $this->syncExpiredAttendance($expiredProgramme);
+        }
+
         $programmes = ActivityApplication::query()->whereHas('attendances')
             ->withCount(['attendances', 'attendances as confirmed_count' => fn ($q) => $q->where('status','confirmed')])
             ->orderByDesc('start_at')->get();
@@ -39,16 +66,23 @@ class StaffAttendanceController extends Controller
             ->orderBy('student_name')->get() : collect();
         $matrics = $attendances->pluck('matric_number')->all();
         $identities = User::where('role','student')->whereIn('matric_number',$matrics)->get()->keyBy('matric_number');
+        // Use the actual merit ledger, not role-based potential points, for awarded amounts.
+        $allocations = StudentMeritAllocation::query()
+            ->whereIn('attendance_id', $attendances->pluck('id')->all())
+            ->get()
+            ->keyBy('attendance_id');
         $meritTypes = MeritType::whereIn('code',['MERAH','BIRU'])->get()->keyBy('code');
-        $rows = $attendances->map(function ($a) use ($identities, $meritTypes) {
+        $rows = $attendances->map(function ($a) use ($identities, $meritTypes, $allocations) {
             $code = $a->role === 'PARTICIPANT' ? 'MERAH' : 'BIRU';
             $merit = $meritTypes->get($code);
             $identity = $identities->get($a->matric_number);
+            $allocation = $allocations->get($a->id);
             return [
                 'id' => $a->id, 'student' => $a->student_name, 'matric' => $a->matric_number,
                 'role' => $a->role, 'attendance' => $a->status,
                 'merit_type' => $merit?->name ?? 'Not configured',
-                'assigned_points' => $merit?->points,
+                'assigned_points' => $merit?->points, // Potential points only; never presented as earned merit.
+                'awarded_points' => $a->status === 'confirmed' ? $allocation?->points_awarded : null,
                 'confirmed_at' => $a->confirmed_at?->toIso8601String(),
                 'verified_account' => (bool) $identity,
                 'has_photo' => (bool) $identity?->student_photo_path,
@@ -75,7 +109,19 @@ class StaffAttendanceController extends Controller
             'attendance_ends_at' => ['required','date','after:attendance_starts_at'],
         ]);
         $programme->forceFill($data)->save();
-        return back()->with('notice','Attendance window saved.');
+
+        // If staff deliberately extend/reopen the window, unconfirmed absences
+        // become pending again. Confirmed attendances and merit stay untouched.
+        if ($programme->attendance_ends_at->isFuture()) {
+            ProgrammeAttendance::query()
+                ->where('activity_application_id', $programme->id)
+                ->where('status', 'absent')
+                ->update(['status' => 'pending']);
+        } else {
+            $this->syncExpiredAttendance($programme);
+        }
+
+        return back()->with('notice','Attendance window saved and attendance statuses updated.');
     }
 
     public function assignIdentity(Request $request): RedirectResponse
@@ -134,6 +180,9 @@ class StaffAttendanceController extends Controller
         if (!$programme) {
             throw ValidationException::withMessages(['programme_id' => 'Programme was not found.']);
         }
+        $this->syncExpiredAttendance($programme);
+        $attendance->refresh();
+
         $student = User::query()
             ->where('role', 'student')
             ->where('matric_number', $matric)

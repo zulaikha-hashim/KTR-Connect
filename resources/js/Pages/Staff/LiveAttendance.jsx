@@ -13,8 +13,40 @@ export default function LiveAttendance({ programmes = [], selectedProgramme, row
   const [busy, setBusy] = useState(false);
   const [windowForm, setWindowForm] = useState({ start: '', end: '' });
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('student');
+  const [sortDirection, setSortDirection] = useState('asc');
   const selected = programmes.find(p => Number(p.id) === Number(selectedProgramme));
-  const filtered = rows.filter(r => `${r.student} ${r.matric} ${r.role}`.toLowerCase().includes(search.toLowerCase()));
+  const statusRank = { confirmed: 0, pending: 1, absent: 2 };
+  const filtered = rows
+    .filter(r => `${r.student} ${r.matric} ${r.role}`.toLowerCase().includes(search.toLowerCase()))
+    .filter(r => statusFilter === 'all' || r.attendance === statusFilter)
+    .sort((a, b) => {
+      const difference = sortBy === 'attendance'
+        ? ((statusRank[a.attendance] ?? 9) - (statusRank[b.attendance] ?? 9))
+        : sortBy === 'role'
+          ? String(a.role).localeCompare(String(b.role))
+          : String(a.student).localeCompare(String(b.student));
+      const stable = difference || String(a.student).localeCompare(String(b.student));
+      return sortDirection === 'desc' ? -stable : stable;
+    });
+  const counts = {
+    registered: rows.length,
+    present: rows.filter(r => r.attendance === 'confirmed').length,
+    unverified: rows.filter(r => r.attendance === 'pending').length,
+    absent: rows.filter(r => r.attendance === 'absent').length,
+  };
+  const attendanceBadge = (status) => {
+    const styles = {
+      confirmed: 'bg-green-100 text-green-800 ring-green-200',
+      pending: 'bg-orange-100 text-orange-800 ring-orange-200',
+      absent: 'bg-red-100 text-red-800 ring-red-200',
+    };
+    const labels = { confirmed: 'Confirmed', pending: 'Pending', absent: 'Absent' };
+    return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${styles[status] || 'bg-gray-100 text-gray-800 ring-gray-200'}`}>
+      {labels[status] || status}
+    </span>;
+  };
 
   useEffect(() => {
     if (selected) setWindowForm({ start: selected.start || '', end: selected.end || '' });
@@ -127,18 +159,45 @@ export default function LiveAttendance({ programmes = [], selectedProgramme, row
 
         {verified && <div className="mt-5 rounded-xl border-2 border-primary p-4">
           <h3 className="text-lg font-bold">Verify student's physical ID</h3>
-          <div className="mt-3 flex flex-wrap gap-4">
-            {verified.photo_url
-              ? <img src={verified.photo_url} alt="Registered student photo, when available" className="h-36 w-28 rounded-lg border object-cover" />
-              : <div className="flex h-36 w-28 items-center justify-center rounded-lg bg-surface-container-low p-2 text-center text-xs">No verified photo on file. Physical student ID required.</div>}
-            <div className="space-y-1 text-sm">
-              <p><strong>Name:</strong> {verified.student_name}</p>
-              <p><strong>Matric:</strong> {verified.matric_number}</p>
-              <p><strong>Programme:</strong> {verified.programme}</p>
-              <p><strong>Role:</strong> {verified.role}</p>
-              <p><strong>Attendance:</strong> {verified.attendance}</p>
+          
+        <div className="mt-4 rounded-xl bg-surface-container-low p-4">
+          <div className="mb-4 flex items-center gap-2">
+            <span className="text-lg">🪪</span>
+            <h4 className="font-semibold text-primary">
+              Student Registration Details
+            </h4>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+            <div>
+              <p className="text-secondary">Student Name</p>
+              <p className="font-semibold">{verified.student_name}</p>
+            </div>
+
+            <div>
+              <p className="text-secondary">Matric Number</p>
+              <p className="font-semibold">{verified.matric_number}</p>
+            </div>
+
+            <div>
+              <p className="text-secondary">Programme</p>
+              <p className="font-semibold">{verified.programme}</p>
+            </div>
+
+            <div>
+              <p className="text-secondary">Assigned Role</p>
+              <p className="font-semibold">{verified.role}</p>
+            </div>
+
+            <div>
+              <p className="text-secondary">Attendance Status</p>
+              <p className="font-semibold capitalize">
+                {verified.attendance}
+              </p>
             </div>
           </div>
+        </div>
+
           {verified.attendance === 'pending'
             ? <>
               <label className="mt-4 flex items-start gap-3 rounded-lg bg-surface-container-low p-3 text-sm">
@@ -155,13 +214,59 @@ export default function LiveAttendance({ programmes = [], selectedProgramme, row
       </section>
 
       <section className="rounded-xl bg-surface-container-lowest p-5">
+        <h2 className="text-xl font-bold">Attendance Overview</h2>
+        <p className="mt-1 text-sm text-secondary">Live counts for the selected programme. Unverified students become absent after the attendance window closes.</p>
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            { label: 'Registered', value: counts.registered, classes: 'bg-slate-50 text-slate-900 border-slate-200' },
+            { label: 'Present', value: counts.present, classes: 'bg-green-50 text-green-800 border-green-200' },
+            { label: 'Unverified', value: counts.unverified, classes: 'bg-orange-50 text-orange-800 border-orange-200' },
+            { label: 'Absent', value: counts.absent, classes: 'bg-red-50 text-red-800 border-red-200' },
+          ].map(item => <div key={item.label} className={`rounded-xl border p-4 ${item.classes}`}>
+            <div className="text-sm font-semibold">{item.label}</div>
+            <div className="mt-1 text-3xl font-bold tabular-nums">{item.value}</div>
+          </div>)}
+        </div>
+      </section>
+
+      <section className="rounded-xl bg-surface-container-lowest p-5">
         <h2 className="text-xl font-bold">Attendance Records ({rows.length})</h2>
-        <p className="mt-1 text-sm text-secondary">Assigned points are potential points. Points are awarded only once attendance is confirmed.</p>
-        <div className="mt-4 max-w-lg"><label htmlFor="filter-students" className="block text-sm font-semibold">Filter records by name, matric or role</label><input id="filter-students" type="search" value={search} onChange={e => setSearch(e.target.value)} className="mt-1 w-full rounded-lg border p-3" placeholder="Search records..." /></div>
-        <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-surface-container-low"><tr>
+        <p className="mt-1 text-sm text-secondary">Only confirmed students receive merit. Pending and absent students have no awarded points.</p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="min-w-[220px] flex-1">
+            <label htmlFor="filter-students" className="block text-sm font-semibold">Search any column</label>
+            <input id="filter-students" type="search" value={search} onChange={e => setSearch(e.target.value)} className="mt-1 w-full rounded-lg border border-surface-container bg-surface-container-low p-3" placeholder="Matric, name or role..." />
+          </div>
+          <button type="button" onClick={() => { setSearch(''); setStatusFilter('all'); }} className="rounded-lg bg-surface-container-low px-4 py-3 font-semibold text-primary">Clear</button>
+          <div>
+            <label htmlFor="attendance-filter" className="block text-sm font-semibold">Attendance</label>
+            <select id="attendance-filter" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="mt-1 rounded-lg border border-surface-container bg-surface-container-low p-3">
+              <option value="all">All statuses</option>
+              <option value="confirmed">Present (Confirmed)</option>
+              <option value="pending">Unverified (Pending)</option>
+              <option value="absent">Absent</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="attendance-sort" className="block text-sm font-semibold">Sort by</label>
+            <select id="attendance-sort" value={sortBy} onChange={e => setSortBy(e.target.value)} className="mt-1 rounded-lg border border-surface-container bg-surface-container-low p-3">
+              <option value="student">Student Name</option>
+              <option value="attendance">Attendance Status</option>
+              <option value="role">Role</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="attendance-order" className="block text-sm font-semibold">Order</label>
+            <select id="attendance-order" value={sortDirection} onChange={e => setSortDirection(e.target.value)} className="mt-1 rounded-lg border border-surface-container bg-surface-container-low p-3">
+              <option value="asc">Ascending</option>
+              <option value="desc">Descending</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-surface-container-low text-on-surface"><tr>
           {['Student', 'Role', 'Attendance', 'Merit Type', 'Assigned Points'].map(h => <th key={h} className="p-3">{h}</th>)}
         </tr></thead><tbody>
-          {filtered.map(r => <tr key={r.id} className="border-b"><td className="p-3"><strong>{r.student}</strong><div className="text-xs text-secondary">{r.matric}</div></td><td className="p-3">{r.role}</td><td className="p-3">{r.attendance}</td><td className="p-3">{r.merit_type}</td><td className="p-3 font-bold">{r.assigned_points == null ? 'Not configured' : `+${r.assigned_points} pts`}</td></tr>)}
+          {filtered.map(r => <tr key={r.id} className="border-b border-surface-container"><td className="p-3"><strong>{r.student}</strong><div className="text-xs text-secondary">{r.matric}</div></td><td className="p-3">{r.role}</td><td className="p-3">{attendanceBadge(r.attendance)}</td><td className="p-3">{r.merit_type}</td><td className="p-3 font-semibold">{r.attendance === 'confirmed' && r.awarded_points != null ? `+${r.awarded_points} pts` : r.attendance === 'confirmed' ? 'Not awarded' : '0 pts'}</td></tr>)}
         </tbody></table>{!filtered.length && <p className="p-5 text-center text-secondary">No matching attendance records.</p>}</div>
       </section>
     </div>
