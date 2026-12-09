@@ -96,7 +96,7 @@ const adminNavigation = [
       {
         label: 'Roles Management',
         icon: 'badge',
-        href: '#',
+        href: '/admin/master-data/roles',
       },
       {
         label: 'Status Management',

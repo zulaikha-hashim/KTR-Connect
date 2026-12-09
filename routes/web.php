@@ -254,3 +254,4 @@ Route::prefix('admin/master-data/merit')->name('admin.master-data.merit.')->grou
 
 // STUDENT CAN VIEW MERIT
 Route::get('/student/merit', fn () => \Inertia\Inertia::render('Student/ViewMerit'))->name('student.merit');
+Route::get('/admin/master-data/roles', fn () => \Inertia\Inertia::render('Admin/RolesManagement'))->name('admin.master-data.roles.index');
