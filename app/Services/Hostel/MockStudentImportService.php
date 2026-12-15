@@ -2,6 +2,8 @@
 
 namespace App\Services\Hostel;
 
+use App\Models\HostelAcademicSession;
+use App\Models\HostelBed;
 use App\Models\HostelReservation;
 use App\Models\HostelStudentProfile;
 use App\Models\User;
@@ -14,6 +16,11 @@ use JsonException;
 
 class MockStudentImportService
 {
+    public function __construct(
+        private MockStudentAllocationService $allocator
+    ) {
+    }
+
     public function preview(): array
     {
         $source = $this->readSource();
@@ -33,29 +40,64 @@ class MockStudentImportService
             'students' => $rows,
         ]);
 
+        $this->assertUniqueAssignedBeds($students);
+
+        $academicSession = $this->latestAcademicSession();
+
+        $this->assertAssignedBedsAvailable(
+            $students,
+            (int) $academicSession->id
+        );
+
         return [
             'source' => 'workbook',
             'hash' => bin2hex(random_bytes(32)),
             'total' => count($students),
             'students' => $students,
+            'academic_session_id' => $academicSession->id,
+            'academic_session_name' => $academicSession->name,
         ];
     }
 
-    public function import(string $expectedHash, ?array $workbookPreview = null): array
-    {
+    public function import(
+        string $expectedHash,
+        ?array $workbookPreview = null
+    ): array {
         $source = $workbookPreview ?? $this->readSource();
 
         if (!hash_equals($source['hash'], $expectedHash)) {
             throw ValidationException::withMessages([
-                'simulation' => 'The source preview changed. Preview the student data again before importing.',
+                'simulation' =>
+                    'The source preview changed. Preview the student data again before importing.',
             ]);
         }
 
-        return DB::transaction(function () use ($source) {
+        $fromWorkbook = $workbookPreview !== null;
+
+        $academicSession = $fromWorkbook
+            ? HostelAcademicSession::query()->find(
+                $source['academic_session_id'] ?? null
+            )
+            : null;
+
+        if ($fromWorkbook && $academicSession === null) {
+            throw ValidationException::withMessages([
+                'simulation' =>
+                    'The academic session for this preview no longer exists. Preview the workbook again.',
+            ]);
+        }
+
+        return DB::transaction(function () use (
+            $source,
+            $fromWorkbook,
+            $academicSession
+        ) {
             $counts = [
                 'created' => 0,
                 'updated' => 0,
                 'unchanged' => 0,
+                'allocations_created' => 0,
+                'allocations_unchanged' => 0,
             ];
 
             foreach ($source['students'] as $student) {
@@ -70,8 +112,7 @@ class MockStudentImportService
                     if ($profile->source !== 'mock_utmdigital') {
                         throw ValidationException::withMessages([
                             'simulation' =>
-                                'This import cannot overwrite a student '
-                                . 'from another source: '
+                                'This import cannot overwrite a student from another source: '
                                 . $student['matric_number'],
                         ]);
                     }
@@ -83,8 +124,6 @@ class MockStudentImportService
 
                     $this->checkGenderChange($profile, $student);
                 } else {
-                    // Internal placeholder required by the existing users table.
-                    // This address is not supplied by UTMDigital.
                     $email = strtolower($student['matric_number'])
                         . '@mock-utmdigital.example.invalid';
 
@@ -117,7 +156,6 @@ class MockStudentImportService
                     'source' => 'mock_utmdigital',
                 ]);
 
-                // Check actual student-field changes before updating sync time.
                 $hasChanges = $user->isDirty('name')
                     || $profile->isDirty();
 
@@ -133,13 +171,248 @@ class MockStudentImportService
                 } else {
                     $counts['unchanged']++;
                 }
+
+                if ($fromWorkbook && $this->hasAssignedAllocation($student)) {
+                    $this->importAssignedAllocation(
+                        $profile,
+                        $student,
+                        (int) $academicSession->id,
+                        $counts
+                    );
+                }
             }
 
             return [
                 ...$counts,
                 'total' => count($source['students']),
+                'academic_session' => $academicSession?->name,
             ];
-        });
+        }, 3);
+    }
+
+    private function importAssignedAllocation(
+        HostelStudentProfile $profile,
+        array $student,
+        int $academicSessionId,
+        array &$counts
+    ): void {
+        $bed = HostelBed::query()
+            ->where('label', $student['bed_label'])
+            ->whereHas('room', function ($roomQuery) use ($student) {
+                $roomQuery
+                    ->where('room_number', $student['room_number'])
+                    ->whereHas('block', fn ($blockQuery) =>
+                        $blockQuery->where('code', $student['block_code'])
+                    );
+            })
+            ->lockForUpdate()
+            ->first();
+
+        if ($bed === null) {
+            throw ValidationException::withMessages([
+                'simulation' => sprintf(
+                    'Assigned bed not found for %s: block %s, room %s, bed %s.',
+                    $student['matric_number'],
+                    $student['block_code'],
+                    $student['room_number'],
+                    $student['bed_label']
+                ),
+            ]);
+        }
+
+        $existingReservation = HostelReservation::query()
+            ->where('user_id', $profile->user_id)
+            ->where('hostel_academic_session_id', $academicSessionId)
+            ->whereIn('status', ['held', 'confirmed'])
+            ->lockForUpdate()
+            ->first();
+
+        if ($existingReservation !== null) {
+            if (
+                (int) $existingReservation->hostel_bed_id === (int) $bed->id
+                && $existingReservation->status === 'confirmed'
+            ) {
+                $counts['allocations_unchanged']++;
+                return;
+            }
+
+            throw ValidationException::withMessages([
+                'simulation' =>
+                    'Student ' . $student['matric_number']
+                    . ' already has a booking or hold in this academic session. '
+                    . 'Resolve the existing allocation before importing.',
+            ]);
+        }
+
+        try {
+            $this->allocator->allocate(
+                (int) $profile->id,
+                $academicSessionId,
+                (int) $bed->id
+            );
+        } catch (ValidationException $exception) {
+            $reason = collect($exception->errors())
+                ->flatten()
+                ->implode(' ');
+
+            throw ValidationException::withMessages([
+                'simulation' =>
+                    'Allocation failed for ' . $student['matric_number']
+                    . ' (' . $student['block_code'] . ' / '
+                    . $student['room_number'] . ' / '
+                    . $student['bed_label'] . '): ' . $reason,
+            ]);
+        }
+
+        $counts['allocations_created']++;
+    }
+
+    private function latestAcademicSession(): HostelAcademicSession
+    {
+        $session = HostelAcademicSession::query()
+            ->orderByDesc('academic_year')
+            ->orderByDesc('semester')
+            ->first();
+
+        if ($session === null) {
+            throw ValidationException::withMessages([
+                'student_file' =>
+                    'Create an academic session before importing preassigned bed allocations.',
+            ]);
+        }
+
+        return $session;
+    }
+
+    private function hasAssignedAllocation(array $student): bool
+    {
+        foreach (['block_code', 'room_number', 'bed_label'] as $field) {
+            if (
+                !isset($student[$field])
+                || trim((string) $student[$field]) === ''
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function assertAssignedBedsAvailable(
+        array $students,
+        int $academicSessionId
+    ): void {
+        foreach ($students as $student) {
+            if (!$this->hasAssignedAllocation($student)) {
+                continue;
+            }
+
+            $bed = HostelBed::query()
+                ->where('label', $student['bed_label'])
+                ->whereHas('room', function ($query) use ($student) {
+                    $query
+                        ->where('room_number', $student['room_number'])
+                        ->whereHas('block', fn ($blockQuery) =>
+                            $blockQuery->where(
+                                'code',
+                                $student['block_code']
+                            )
+                        );
+                })
+                ->first();
+
+            if ($bed === null) {
+                throw ValidationException::withMessages([
+                    'student_file' =>
+                        'Assigned bed not found for '
+                        . $student['matric_number'] . ': '
+                        . $student['block_code'] . ' / '
+                        . $student['room_number'] . ' / '
+                        . $student['bed_label'] . '.',
+                ]);
+            }
+
+            $profile = HostelStudentProfile::query()
+                ->where('matric_number', $student['matric_number'])
+                ->first(['user_id']);
+
+            $studentReservation = $profile
+                ? HostelReservation::query()
+                    ->where('user_id', $profile->user_id)
+                    ->where(
+                        'hostel_academic_session_id',
+                        $academicSessionId
+                    )
+                    ->whereIn('status', ['held', 'confirmed'])
+                    ->first(['id', 'hostel_bed_id', 'status'])
+                : null;
+
+            if (
+                $studentReservation !== null
+                && !(
+                    (int) $studentReservation->hostel_bed_id === (int) $bed->id
+                    && $studentReservation->status === 'confirmed'
+                )
+            ) {
+                throw ValidationException::withMessages([
+                    'student_file' =>
+                        'Student ' . $student['matric_number']
+                        . ' already has a booking or hold in this session.',
+                ]);
+            }
+
+            $bedReservation = HostelReservation::query()
+                ->where('hostel_bed_id', $bed->id)
+                ->where(
+                    'hostel_academic_session_id',
+                    $academicSessionId
+                )
+                ->whereIn('status', ['held', 'confirmed'])
+                ->first(['id']);
+
+            if (
+                $bedReservation !== null
+                && (int) $bedReservation->id
+                    !== (int) ($studentReservation?->id ?? 0)
+            ) {
+                throw ValidationException::withMessages([
+                    'student_file' =>
+                        'Assigned bed is already occupied: '
+                        . $student['block_code'] . ' / '
+                        . $student['room_number'] . ' / '
+                        . $student['bed_label'] . '.',
+                ]);
+            }
+        }
+    }
+
+    private function assertUniqueAssignedBeds(array $students): void
+    {
+        $assignedBeds = [];
+
+        foreach ($students as $student) {
+           
+            if (!$this->hasAssignedAllocation($student)) {
+                continue;
+            }
+            $key = implode('|', [
+                $student['block_code'],
+                $student['room_number'],
+                $student['bed_label'],
+            ]);   
+
+            if (isset($assignedBeds[$key])) {
+                throw ValidationException::withMessages([
+                    'student_file' =>
+                        'The same bed is assigned more than once: '
+                        . $student['block_code'] . ' / '
+                        . $student['room_number'] . ' / '
+                        . $student['bed_label'] . '.',
+                ]);
+            }
+
+            $assignedBeds[$key] = true;
+        }
     }
 
     private function readSource(): array
@@ -177,7 +450,7 @@ class MockStudentImportService
             ]);
         }
 
-            return [
+        return [
             'hash' => hash('sha256', $contents),
             'students' => $this->validateSource($payload),
         ];
@@ -185,7 +458,6 @@ class MockStudentImportService
 
     private function validateSource(array $payload): array
     {
-        // Normalise text before checking required values and duplicates.
         if (
             isset($payload['students'])
             && is_array($payload['students'])
@@ -195,10 +467,15 @@ class MockStudentImportService
                     continue;
                 }
 
-                foreach (
-                    ['matric_number', 'full_name', 'faculty', 'gender']
-                    as $field
-                ) {
+                foreach ([
+                    'matric_number',
+                    'full_name',
+                    'faculty',
+                    'gender',
+                    'block_code',
+                    'room_number',
+                    'bed_label',
+                ] as $field) {
                     if (
                         isset($student[$field])
                         && is_string($student[$field])
@@ -216,51 +493,77 @@ class MockStudentImportService
                 if (is_string($student['gender'] ?? null)) {
                     $student['gender'] = strtolower($student['gender']);
                 }
+
+                foreach (['block_code', 'room_number', 'bed_label'] as $field) {
+                    $value = $student[$field] ?? null;
+
+                    if (is_string($value)) {
+                        $value = strtoupper(trim($value));
+                    }
+
+                    $student[$field] = $value === '' ? null : $value;
+                }
             }
 
             unset($student);
         }
 
         $validated = Validator::make($payload, [
-            'source' => [
-                'required',
-                'in:mock_utmdigital',
-            ],
-            'students' => [
-                'required',
-                'array',
-                'list',
-                'min:1',
-                'max:100',
-            ],
+            'source' => ['required', 'in:mock_utmdigital'],
+            'students' => ['required', 'array', 'list', 'min:1', 'max:100'],
+
             'students.*' => [
                 'required',
-                'array:matric_number,full_name,faculty,gender',
+                'array:matric_number,full_name,faculty,gender,block_code,room_number,bed_label',
             ],
+
             'students.*.matric_number' => [
                 'required',
                 'string',
                 'max:20',
-                'regex:/^SIM[0-9]{4,}$/',
+                'regex:/^[A-Z0-9]{4,20}$/',
                 'distinct',
             ],
-            'students.*.full_name' => [
-                'required',
+
+            'students.*.full_name' => ['required', 'string', 'max:255'],
+            'students.*.faculty' => ['required', 'string', 'max:120'],
+            'students.*.gender' => ['required', 'in:male,female'],
+
+            'students.*.block_code' => [
+                'nullable',
                 'string',
-                'max:255',
+                'max:20',
             ],
-            'students.*.faculty' => [
-                'required',
+
+            'students.*.room_number' => [
+                'nullable',
                 'string',
-                'max:120',
+                'max:30',
             ],
-            'students.*.gender' => [
-                'required',
-                'in:male,female',
+
+            'students.*.bed_label' => [
+                'nullable',
+                'string',
+                'max:10',
             ],
         ])->validate();
 
-            return $validated['students'];
+        foreach ($validated['students'] as $index => $student) {
+            $fields = ['block_code', 'room_number', 'bed_label'];
+
+            $hasAny = collect($fields)->contains(
+                fn ($field) => ($student[$field] ?? null) !== null
+                    && ($student[$field] ?? '') !== ''
+            );
+
+            if ($hasAny && !$this->hasAssignedAllocation($student)) {
+                throw ValidationException::withMessages([
+                    "students.{$index}.block_code" =>
+                        'Complete all three allocation fields, or leave all three blank.',
+                ]);
+            }
+        }
+        return $validated['students'];
     }
 
     private function checkGenderChange(

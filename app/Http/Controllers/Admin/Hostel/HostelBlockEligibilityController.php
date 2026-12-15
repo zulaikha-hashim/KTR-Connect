@@ -7,6 +7,7 @@ use App\Models\HostelAcademicSession;
 use App\Models\HostelBed;
 use App\Models\HostelBlock;
 use App\Models\HostelReservation;
+use App\Models\HostelRoom;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,7 @@ use Inertia\Response;
 
 class HostelBlockEligibilityController extends Controller
 {
+    
     public function index(Request $request): Response
     {
         $this->ensureLocalPreview($request);
@@ -34,31 +36,122 @@ class HostelBlockEligibilityController extends Controller
             ? (int) $validated['session']
             : $academicSessions->first()?->id;
 
+        $asOf = now()->utc();
+
+        // 1. Load blocks, eligibility and closure information.
         $blocks = HostelBlock::query()
             ->with([
                 'sessionEligibilities' => fn ($query) => $query
                     ->where('hostel_academic_session_id', $selectedSessionId),
+
                 'rooms' => fn ($query) => $query->withCount('beds'),
+
+                'closures' => fn ($query) => $query
+                    ->where('hostel_academic_session_id', $selectedSessionId)
+                    ->whereNull('ended_at'),
             ])
             ->orderBy('code')
             ->get()
-            ->map(fn (HostelBlock $block) => [
-                'id' => $block->id,
-                'code' => $block->code,
-                'name' => $block->name,
-                'designated_gender' => $block->designatedGenderForSession($selectedSessionId),
-                'room_count' => $block->rooms->count(),
-                'bed_count' => (int) $block->rooms->sum('beds_count'),
-            ])
+            ->map(function (HostelBlock $block) use ($selectedSessionId, $asOf) {
+                $closure = $block->closures->first();
+
+                return [
+                    'id' => $block->id,
+                    'code' => $block->code,
+                    'name' => $block->name,
+
+                    'designated_gender' => $block->designatedGenderForSession(
+                        $selectedSessionId
+                    ),
+
+                    'room_count' => $block->rooms->count(),
+
+                    'bed_count' => (int) $block->rooms->sum('beds_count'),
+
+                    'closure' => $closure ? [
+                        'id' => $closure->id,
+                        'reason' => $closure->reason,
+
+                        'starts_at' => $closure->starts_at
+                            ->copy()
+                            ->utc()
+                            ->toIso8601String(),
+
+                        'active' => $closure->starts_at
+                            ->copy()
+                            ->utc()
+                            ->lte($asOf),
+                    ] : null,
+                ];
+            })
             ->values();
 
+        // 2. Load minimal room, bed and reservation information
+        //    required by Block Closure Management.
+        $closureRooms = $selectedSessionId === null
+            ? collect()
+            : HostelRoom::query()
+                ->with([
+                    'block:id',
+
+                    'beds' => fn ($query) => $query->orderBy('label'),
+
+                    'beds.reservations' => function ($query) use (
+                        $selectedSessionId,
+                        $asOf
+                    ) {
+                        $query
+                            ->where(
+                                'hostel_academic_session_id',
+                                $selectedSessionId
+                            )
+                            ->where(function ($query) use ($asOf) {
+                                $query
+                                    ->where('status', 'confirmed')
+                                    ->orWhere(function ($query) use ($asOf) {
+                                        $query
+                                            ->where('status', 'held')
+                                            ->where('hold_expires_at', '>', $asOf);
+                                    });
+                            })
+                            ->with('student:id,name');
+                    },
+                ])
+                ->orderBy('room_number')
+                ->get()
+                ->map(function (HostelRoom $room) {
+                    return [
+                        'room_number' => $room->room_number,
+
+                        'block' => [
+                            'id' => $room->block->id,
+                        ],
+
+                        'beds' => $room->beds
+                            ->map(function ($bed) {
+                                $reservation = $bed->reservations->first();
+
+                                return [
+                                    'id' => $bed->id,
+                                    'label' => $bed->label,
+
+                                    'reservation' => $reservation ? [
+                                        'student_name' => $reservation->student?->name,
+                                        'status' => $reservation->status,
+                                    ] : null,
+                                ];
+                            })
+                            ->values(),
+                    ];
+                })
+                ->values();
+
+        // 3. Return all required data to the Block Eligibility page.
         return Inertia::render('Hostel/BlockEligibility', [
             'blocks' => $blocks,
+            'closureRooms' => $closureRooms,
             'academicSessions' => $academicSessions,
             'selectedSessionId' => $selectedSessionId,
-            'successMessage' => $request->session()->get(
-                'blockEligibilitySuccess'
-            ),
         ]);
     }
 

@@ -27,7 +27,11 @@ function formatTime(value) {
   }).format(date);
 }
 
-function StudentTable({ students, imported = false }) {
+function StudentTable({
+  students,
+  imported = false,
+  showAllocation = false,
+}) {
   const { pageItems, pagination } = useTablePagination(students);
 
   return (
@@ -47,6 +51,9 @@ function StudentTable({ students, imported = false }) {
                 'Full name',
                 'Faculty',
                 'Gender',
+                ...(showAllocation
+                ? ['Assigned block', 'Assigned room', 'Assigned bed']
+                : []),
                 ...(imported ? ['Last imported (MYT)'] : []),
               ].map((heading) => (
                 <th
@@ -79,6 +86,14 @@ function StudentTable({ students, imported = false }) {
                   {student.gender}
                 </td>
 
+                {showAllocation && (
+                  <>
+                    <td className="px-4 py-4">{student.block_code}</td>
+                    <td className="px-4 py-4">{student.room_number}</td>
+                    <td className="px-4 py-4">{student.bed_label}</td>
+                  </>
+                )}
+
                 {imported && (
                   <td className="px-4 py-4">
                     {formatTime(student.synced_at)}
@@ -90,7 +105,7 @@ function StudentTable({ students, imported = false }) {
             {students.length === 0 && (
               <tr>
                 <td
-                  colSpan={imported ? 5 : 4}
+                  colSpan={4 + (imported ? 1 : 0) + (showAllocation ? 3 : 0)}
                   className="px-4 py-8 text-center text-slate-500"
                 >
                   {imported
@@ -190,8 +205,8 @@ export default function StudentDataSimulation({
 
         <p className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           This page simulates an external student-data import.
-          It is not connected to UTMDigital. Importing students
-          does not assign beds or create bookings.
+          It is not connected to UTMDigital. Excel imports include pre-assigned beds and create confirmed
+          simulation bookings. Sample data imports student profiles only.
         </p>
 
         <form
@@ -273,6 +288,20 @@ export default function StudentDataSimulation({
               {' · '}
               Total processed: {importResult.total}
             </p>
+
+            {importResult.academic_session && (
+              <p className="mt-2">
+                Academic session: {importResult.academic_session}
+              </p>
+            )}
+
+            {importResult.academic_session && (
+              <p className="mt-1">
+                Allocations created: {importResult.allocations_created}
+                {' · '}
+                Already assigned: {importResult.allocations_unchanged}
+              </p>
+            )}
           </div>
         )}
 
@@ -321,6 +350,7 @@ export default function StudentDataSimulation({
           <StudentTable
             key={preview?.hash ?? 'empty-preview'}
             students={preview?.students ?? []}
+            showAllocation={isWorkbookPreview}
           />
 
           <form

@@ -72,7 +72,7 @@ const sharedNavigation = [
         href: '/admin/hostel/rooms',
       },
       {
-        label: 'Block Eligibility',
+        label: 'Block Designation',
         icon: 'rule',
         path: 'admin-hostel-block-eligibility',
         href: '/admin/hostel/block-eligibility',

@@ -1,5 +1,6 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import AppLayout from '../../Components/AppLayout';
+import BlockClosurePanel from '../../Components/Hostel/BlockClosurePanel';
 
 const profile = {
   name: 'Admin Interface Preview',
@@ -121,10 +122,11 @@ function BlockRow({ block, sessionId }) {
 
 export default function BlockEligibility({
   blocks = [],
+  closureRooms = [],
   academicSessions = [],
   selectedSessionId = null,
-  successMessage = null,
 }) {
+
   const selectedSession = academicSessions.find(
     (session) => String(session.id) === String(selectedSessionId)
   );
@@ -143,7 +145,7 @@ export default function BlockEligibility({
           </p>
 
           <h1 className="mt-2 font-display-lg text-display-lg-mobile tracking-tight text-on-surface sm:text-display-lg">
-            Configure Block Eligibility
+            Configure Block Designation
           </h1>
 
           <p className="mt-2 text-slate-600">
@@ -234,6 +236,15 @@ export default function BlockEligibility({
             </table>
           </div>
         </section>
+     
+        {selectedSessionId !== null && blocks.length > 0 && (
+          <BlockClosurePanel
+            key={selectedSessionId}
+            blocks={blocks}
+            rooms={closureRooms}
+            sessionId={selectedSessionId}
+          />
+        )}
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
           Saved changes determine which block’s beds match a
