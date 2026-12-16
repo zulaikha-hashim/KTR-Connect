@@ -22,6 +22,11 @@ const sharedNavigation = [
         href: '#',
       },
       {
+        label: 'View Merit',
+        icon: 'verified',
+        href: '/student/merit',
+      },
+      {
         label: 'Activity Directory & Details',
         icon: 'event_available',
         path: 'student-activity-directory',
@@ -92,6 +97,26 @@ const sharedNavigation = [
       },
     ],
   },
+  {
+    title: 'MASTER DATA MANAGEMENT',
+    items: [
+      {
+        label: 'Roles Management',
+        icon: 'badge',
+        href: '/admin/master-data/roles',
+      },
+      {
+        label: 'Status Management',
+        icon: 'toggle_on',
+        href: '#',
+      },
+      {
+        label: 'Merit Management',
+        icon: 'military_tech',
+        href: '/admin/master-data/merit',
+      },
+    ],
+  },
 ];
 
 function mergeNavigation(pageSections) {
@@ -116,7 +141,6 @@ function mergeNavigation(pageSections) {
       const key = item.path || item.label;
 
       if (existingItems.has(key)) {
-        // Keep page-specific link details without duplicating the item.
         Object.assign(existingItems.get(key), item);
       } else {
         const copy = { ...item };
@@ -180,8 +204,6 @@ export default function AppLayout({
       <FlashMessage message={props.authStatus} />
 
       <ToastNotification />
-
-      <AppSidebar sections={sections} />
 
       <div className="flex min-h-screen flex-col pl-72">
         <AppTopbar

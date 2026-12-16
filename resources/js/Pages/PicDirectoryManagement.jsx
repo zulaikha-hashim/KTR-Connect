@@ -439,49 +439,99 @@ export default function PicDirectoryManagement({
                 )}
               </div>
 
-              <fieldset className="rounded-lg border border-surface-container p-4">
-                <legend className="px-1 font-semibold text-on-surface">
+          
+              <div>
+                <label
+                  htmlFor="pic-academic-sessions"
+                  className="block font-semibold text-on-surface"
+                >
                   Academic Sessions
-                </legend>
-                <p className="mb-3 text-sm text-on-surface-variant">
-                  Select every session this PIC serves in.
+                </label>
+
+                <p className="mt-1 text-sm text-on-surface-variant">
+                  Select the academic sessions this PIC serves in.
                 </p>
+
                 {sessions.length === 0 ? (
-                  <p className="text-sm text-red-600">
+                  <p className="mt-2 text-sm text-red-600">
                     No academic sessions found. Run your academic session seeder first.
                   </p>
                 ) : (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {sessions.map((session) => (
-                      <label key={session.id} className="flex items-center gap-2 text-on-surface">
-                        <input
-                          type="checkbox"
-                          checked={data.academic_session_ids.includes(Number(session.id))}
-                          onChange={(event) => {
-                            const id = Number(session.id);
-                            const updated = event.target.checked
-                              ? [...data.academic_session_ids, id]
-                              : data.academic_session_ids.filter((value) => value !== id);
-                            setData('academic_session_ids', updated);
-                          }}
-                          className="h-4 w-4 accent-primary"
-                        />
-                        <span>
-                          {session.name}{session.is_current ? ' (Current)' : ''}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
+                  <details className="group relative mt-2">
+                    <summary
+                      id="pic-academic-sessions"
+                      className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-surface-container bg-surface-container-low p-3 text-on-surface [&::-webkit-details-marker]:hidden"
+                    >
+                      <span className="text-sm">
+                        {data.academic_session_ids.length === 0
+                          ? 'Select academic sessions'
+                          : sessions
+                              .filter((session) =>
+                                data.academic_session_ids.includes(Number(session.id))
+                              )
+                              .map((session) => session.name)
+                              .join(', ')}
+                      </span>
+
+                      <Icon>expand_more</Icon>
+                    </summary>
+
+                    <div className="absolute left-0 right-0 z-20 mt-1 rounded-lg border border-surface-container bg-surface-container-lowest p-3 shadow-lg">
+                      <div className="max-h-52 space-y-2 overflow-y-auto">
+                        {sessions.map((session) => {
+                          const id = Number(session.id);
+
+                          return (
+                            <label
+                              key={session.id}
+                              className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-on-surface hover:bg-surface-container-low"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={data.academic_session_ids.includes(id)}
+                                onChange={(event) => {
+                                  const updated = event.target.checked
+                                    ? [...data.academic_session_ids, id]
+                                    : data.academic_session_ids.filter(
+                                        (value) => value !== id
+                                      );
+
+                                  setData('academic_session_ids', updated);
+                                }}
+                                className="h-4 w-4 accent-primary"
+                              />
+
+                              <span>
+                                {session.name}
+                                {session.is_current ? ' (Current)' : ''}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <p className="mt-2 border-t border-surface-container pt-2 text-xs text-on-surface-variant">
+                        You can select multiple sessions.
+                      </p>
+                    </div>
+                  </details>
                 )}
+
                 {errors.academic_session_ids && (
-                  <p className="mt-2 text-sm text-red-600">{errors.academic_session_ids}</p>
+                  <p className="mt-2 text-sm text-red-600">
+                    {errors.academic_session_ids}
+                  </p>
                 )}
+
                 {Object.entries(errors)
                   .filter(([key]) => key.startsWith('academic_session_ids.'))
                   .map(([key, message]) => (
-                    <p key={key} className="mt-1 text-sm text-red-600">{message}</p>
+                    <p key={key} className="mt-1 text-sm text-red-600">
+                      {message}
+                    </p>
                   ))}
-              </fieldset>
+              </div>
+
 
               {progress && (
                 <p className="text-sm text-secondary">
