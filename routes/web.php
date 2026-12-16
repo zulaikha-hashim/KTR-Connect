@@ -7,6 +7,12 @@ use App\Http\Controllers\Admin\StudentParticipationUploadController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
 use App\Http\Controllers\Admin\Hostel\HostelActivityHistoryController;
+use App\Http\Controllers\Admin\Hostel\HostelBlockEligibilityController;
+use App\Http\Controllers\Admin\Hostel\HostelPlacementController;
+use App\Http\Controllers\Admin\Hostel\MockStudentSimulationController;
+use App\Http\Controllers\Admin\Hostel\MockStudentAllocationController;
+use App\Http\Controllers\Student\Hostel\MyRoomController;
+
 use App\Http\Controllers\PicDirectoryController;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
@@ -306,6 +312,13 @@ Route::redirect(
     '/student/support'
 )->name('pic-directory.public');
 
+
+// Student MyRoom
+Route::get(
+    '/student/hostel/my-room',
+    [MyRoomController::class, 'index']
+)->name('student.hostel.my-room');
+
 // Student Support - PIC Directory (Sprint 3)
 Route::get(
     '/student/support',
@@ -338,7 +351,6 @@ Route::delete(
     '/admin/pic-directory/{picDirectory}',
     [PicDirectoryController::class, 'destroy']
 )->name('admin.pic-directory.destroy');
-
 
 // =====================================================
 // CHATBOT MANAGEMENT
@@ -380,10 +392,21 @@ Route::get('/admin/support', function () {
 // =====================================================
 
 // Hostel Room Inventory
+
 Route::get(
     '/admin/hostel/rooms',
     [HostelInventoryController::class, 'index']
 )->name('admin.hostel.rooms.index');
+
+Route::patch(
+    '/admin/hostel/reservations/{reservation}/move',
+    [HostelPlacementController::class, 'move']
+)->name('admin.hostel.reservations.move');
+
+Route::patch(
+    '/admin/hostel/reservations/{reservation}/release',
+    [HostelPlacementController::class, 'release']
+)->name('admin.hostel.reservations.release');
 
 // Hostel Activity History
 Route::get(
@@ -417,17 +440,31 @@ Route::post(
      [HostelAvailabilityController::class, 'store']
  )->name('admin.hostel.beds.restrictions.store');
 
+// Restore Bed Restrictions & Block Eligibility
+Route::patch(
+    '/admin/hostel/beds/{bed}/restrictions/{restriction}/restore',
+    [HostelAvailabilityController::class, 'restore']
+)->name('admin.hostel.beds.restrictions.restore');
 
- // =====================================================
- // HOSTEL BED RESTRICTIONS
- // =====================================================
+Route::post(
+    '/admin/hostel/blocks/{block}/closures',
+    [HostelAvailabilityController::class, 'closeBlock']
+)->name('admin.hostel.blocks.closures.store');
 
- // Restore Bed Restrictions
- Route::patch(
-     '/admin/hostel/beds/{bed}/restrictions/{restriction}/restore',
-     [HostelAvailabilityController::class, 'restore']
- )->name('admin.hostel.beds.restrictions.restore');
+Route::patch(
+    '/admin/hostel/blocks/{block}/closures/{closure}/reopen',
+    [HostelAvailabilityController::class, 'reopenBlock']
+)->name('admin.hostel.blocks.closures.reopen');
 
+Route::get(
+    '/admin/hostel/block-eligibility',
+    [HostelBlockEligibilityController::class, 'index']
+)->name('admin.hostel.block-eligibility.index');
+
+Route::patch(
+    '/admin/hostel/blocks/{block}/eligibility',
+    [HostelBlockEligibilityController::class, 'update']
+)->name('admin.hostel.block-eligibility.update');
 });
 
 Route::middleware(['auth', 'role:staff,admin'])->group(function () {
@@ -479,34 +516,60 @@ Route::middleware(['auth', 'role:staff,admin'])->group(function () {
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
 
- // =====================================================
- // MERIT TYPE MANAGEMENT
- // =====================================================
-
- Route::prefix('admin/master-data/merit')
-     ->name('admin.master-data.merit.')
-     ->group(function () {
-
-         Route::get(
-             '/',
-             [\App\Http\Controllers\Admin\MeritTypeController::class, 'index']
-         )->name('index');
-
-         Route::post(
-             '/',
-             [\App\Http\Controllers\Admin\MeritTypeController::class, 'store']
-         )->name('store');
-
-         Route::put(
-             '/{meritType}',
-             [\App\Http\Controllers\Admin\MeritTypeController::class, 'update']
-         )->name('update');
-
-         Route::delete(
-             '/{meritType}',
-             [\App\Http\Controllers\Admin\MeritTypeController::class, 'destroy']
-         )->name('destroy');
-     });
-
+    // =====================================================
+    //                  MERIT TYPE MANAGEMENT
+    // =====================================================
+    Route::prefix('admin/master-data/merit')->name('admin.master-data.merit.')->group(function () {
+        Route::get(
+            '/',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'index']
+        )->name('index');
+        Route::post(
+            '/',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'store']
+        )->name('store');
+        Route::put(
+            '/{meritType}',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'update']
+        )->name('update');
+        Route::delete(
+            '/{meritType}',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'destroy']
+        )->name('destroy');
+    });
 });
 
+// STUDENT CAN VIEW MERIT
+Route::get('/student/merit', fn () => \Inertia\Inertia::render('Student/ViewMerit'))->name('student.merit');
+Route::get('/admin/master-data/roles', fn () => \Inertia\Inertia::render('Admin/RolesManagement'))->name('admin.master-data.roles.index');
+
+//SIMULATION ROUTES
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+    Route::get(
+        '/admin/hostel/simulation/students',
+        [MockStudentSimulationController::class, 'index']
+    )->name('admin.hostel.simulation.students.index');
+
+    Route::post(
+        '/admin/hostel/simulation/students/preview',
+        [MockStudentSimulationController::class, 'previewWorkbook']
+    )->name('admin.hostel.simulation.students.preview');
+
+    Route::post(
+        '/admin/hostel/simulation/students/import',
+        [MockStudentSimulationController::class, 'importStudents']
+    )->name('admin.hostel.simulation.students.import');
+
+    Route::get(
+        '/admin/hostel/simulation/allocations',
+        [MockStudentAllocationController::class, 'index']
+    )->name('admin.hostel.simulation.allocations.index');
+
+    Route::post(
+        '/admin/hostel/simulation/allocations',
+        [MockStudentAllocationController::class, 'store']
+    )->name('admin.hostel.simulation.allocations.store');
+
+});

@@ -5,8 +5,9 @@ const sharedNavigation = [
     title: 'Student Resident',
     items: [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
-      { label: 'View my merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
+      { label: 'View Merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
       { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/student/support' },
+      { label: 'MyRoom', icon: 'bed', path: 'student-hostel-my-room', href: '/student/hostel/my-room' },
     ],
   },
   {
@@ -33,7 +34,7 @@ const sharedNavigation = [
   {
     title: 'Master Data Management',
     items: [
-      { label: 'Roles Management', icon: 'badge', path: 'roles-management', href: '#' },
+      { label: 'Roles Management', icon: 'badge', path: 'roles-management', href: '/admin/master-data/roles' },
       { label: 'Merit Management', icon: 'military_tech', path: 'merit-management', href: '/admin/master-data/merit' },
       { label: 'Status Management', icon: 'toggle_on', path: 'status-management', href: '#' },
     ],
@@ -43,6 +44,8 @@ const sharedNavigation = [
     items: [
       { label: 'Room Inventory', icon: 'meeting_room', path: 'admin-hostel-rooms', href: '/admin/hostel/rooms' },
       { label: 'Activity History', icon: 'history', path: 'admin-hostel-activity-history', href: '/admin/hostel/activity-history' },
+      { label: 'Block Designation', icon: 'rule', path: 'admin-hostel-block-eligibility', href: '/admin/hostel/block-eligibility' },
+      { label: 'Hostel Simulation', icon: 'science', path: 'admin-hostel-simulation', href: '/admin/hostel/simulation/students' },
     ],
   },
 ];
