@@ -5,7 +5,7 @@ const sharedNavigation = [
     title: 'Student Resident',
     items: [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
-      { label: 'View my merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
+      { label: 'View Merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
       { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/pic-directory' },
     ],
   },
@@ -33,7 +33,7 @@ const sharedNavigation = [
   {
     title: 'Master Data Management',
     items: [
-      { label: 'Roles Management', icon: 'badge', path: 'roles-management', href: '#' },
+      { label: 'Roles Management', icon: 'badge', path: 'roles-management', href: '/admin/master-data/roles' },
       { label: 'Merit Management', icon: 'military_tech', path: 'merit-management', href: '/admin/master-data/merit' },
       { label: 'Status Management', icon: 'toggle_on', path: 'status-management', href: '#' },
     ],
