@@ -54,7 +54,6 @@ export default function AdminSupport() {
 
     return (
         <AppLayout
-            navigationSections={adminNavigation}
             profile={adminProfile}
             sessionLabel="Academic Session: Sem 1, 2026/2027"
         >
