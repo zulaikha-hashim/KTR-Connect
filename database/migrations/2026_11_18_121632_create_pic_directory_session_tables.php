@@ -30,10 +30,10 @@ return new class extends Migration
                 ->constrained('academic_sessions')
                 ->cascadeOnDelete();
 
-            $table->unique([
-                'pic_directory_id',
-                'academic_session_id'
-            ]);
+            $table->unique(
+                ['pic_directory_id', 'academic_session_id'],
+                'pic_directory_session_unique'
+            );
 
             $table->timestamps();
         });

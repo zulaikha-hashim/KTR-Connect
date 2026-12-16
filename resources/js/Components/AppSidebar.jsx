@@ -7,6 +7,7 @@ const sharedNavigation = [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
       { label: 'View Merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
       { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/pic-directory' },
+      { label: 'MyRoom', icon: 'bed', path: 'student-hostel-my-room', href: '/student/hostel/my-room' },
     ],
   },
   {
@@ -43,6 +44,8 @@ const sharedNavigation = [
     items: [
       { label: 'Room Inventory', icon: 'meeting_room', path: 'admin-hostel-rooms', href: '/admin/hostel/rooms' },
       { label: 'Activity History', icon: 'history', path: 'admin-hostel-activity-history', href: '/admin/hostel/activity-history' },
+      { label: 'Block Designation', icon: 'rule', path: 'admin-hostel-block-eligibility', href: '/admin/hostel/block-eligibility' },
+      { label: 'Hostel Simulation', icon: 'science', path: 'admin-hostel-simulation', href: '/admin/hostel/simulation/students' },
     ],
   },
 ];

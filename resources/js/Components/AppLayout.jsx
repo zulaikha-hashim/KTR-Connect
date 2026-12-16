@@ -3,11 +3,18 @@ import AppSidebar from './AppSidebar';
 import AppTopbar from './AppTopbar';
 import FlashMessage from './FlashMessage';
 import { usePage } from '@inertiajs/react';
+import ToastNotification from './ToastNotification';
 
 const sharedNavigation = [
   {
     title: 'Student Resident',
     items: [
+      {
+        label: 'MyRoom',
+        icon: 'bed',
+        path: 'student-hostel-my-room',
+        href: '/student/hostel/my-room',
+      },
       {
         label: 'Merit & Room Eligibility',
         icon: 'verified',
@@ -71,33 +78,45 @@ const sharedNavigation = [
         href: '/admin/hostel/rooms',
       },
       {
+        label: 'Block Designation',
+        icon: 'rule',
+        path: 'admin-hostel-block-eligibility',
+        href: '/admin/hostel/block-eligibility',
+      },
+      {
         label: 'Activity History',
         icon: 'history',
         path: 'admin-hostel-activity-history',
         href: '/admin/hostel/activity-history',
+      },
+      {
+        label: 'Hostel Simulation',
+        icon: 'science',
+        path: 'admin-hostel-simulation',
+        href: '/admin/hostel/simulation/students',
       },
     ],
   },
   {
     title: 'MASTER DATA MANAGEMENT',
     items: [
-        {
-            label: 'Roles Management',
-            icon: 'badge',
-            href: '/admin/master-data/roles',
-        },
-        {
-            label: 'Status Management',
-            icon: 'toggle_on',
-            href: '#',
-        },
-        {
-            label: 'Merit Management',
-            icon: 'military_tech',
-            href: '/admin/master-data/merit',
-        },
+      {
+        label: 'Roles Management',
+        icon: 'badge',
+        href: '/admin/master-data/roles',
+      },
+      {
+        label: 'Status Management',
+        icon: 'toggle_on',
+        href: '#',
+      },
+      {
+        label: 'Merit Management',
+        icon: 'military_tech',
+        href: '/admin/master-data/merit',
+      },
     ],
-},
+  },
 ];
 
 function mergeNavigation(pageSections) {
@@ -122,7 +141,6 @@ function mergeNavigation(pageSections) {
       const key = item.path || item.label;
 
       if (existingItems.has(key)) {
-        // Keep page-specific link details without duplicating the item.
         Object.assign(existingItems.get(key), item);
       } else {
         const copy = { ...item };
@@ -143,11 +161,49 @@ export default function AppLayout({
   sessionLabel,
 }) {
   const { props } = usePage();
+  const { url } = usePage();
+  const currentPath = url.split(/[?#]/)[0];
+  const currentQuery = url.split('?')[1]?.split('#')[0] ?? '';
+
+  const navigation = mergeNavigation(navigationSections);
+  const matchingItems = navigation.flatMap((section) =>
+    section.items.filter((item) => {
+      if (typeof item.href !== 'string' || !item.href.startsWith('/')) {
+        return false;
+      }
+
+      const [path, query = ''] = item.href.split('?');
+
+      if (item.path === 'admin-hostel-simulation') {
+        return currentPath.startsWith('/admin/hostel/simulation/');
+      }
+
+      if ((path.startsWith('/admin/hostel/') || item.path === 'student-hostel-my-room') && query === '') {
+        return path === currentPath;
+      }
+
+      return path === currentPath && query.split('#')[0] === currentQuery;
+    })
+  );
+  const activeItem =
+    matchingItems.find((item) => item.active) ?? matchingItems[0];
+
+  const sections = navigation.map(
+    (section) => ({
+      ...section,
+      items: section.items.map((item) => ({
+        ...item,
+        active: item === activeItem,
+      })),
+    })
+  );
 
   return (
     <div className="app-layout bg-background font-body-md text-on-surface antialiased">
       <AppSidebar pageSections={navigationSections} />
       <FlashMessage message={props.authStatus} />
+
+      <ToastNotification />
 
       <div className="flex min-h-screen flex-col pl-72">
         <AppTopbar
