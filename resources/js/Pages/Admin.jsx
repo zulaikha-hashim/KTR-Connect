@@ -153,6 +153,12 @@ function Icon({ children, className = '' }) {
 export default function Admin({
   applications: submittedApplications = [],
   chatbot = null,
+  chatbotLogs = [],
+  chatbotVersions = [],
+  chatbotEntries = [],
+  recentlyDeletedVersions = [],
+  recentlyDeletedCount = 0,
+  lastDeployedAt = null,
   showChatbot = false,
   successMessage = null,
   notificationWarning = null,
@@ -335,7 +341,16 @@ export default function Admin({
       sessionLabel="Academic Session: Sem 1, 2026/2027"
     >
       {showChatbot ? (
-        <Chatbot chatbot={chatbot} chatbotLogs={chatbotLogs} successMessage={successMessage} />
+        <Chatbot
+          chatbot={chatbot}
+          chatbotLogs={chatbotLogs}
+          chatbotVersions={chatbotVersions}
+          chatbotEntries={chatbotEntries}
+          recentlyDeletedVersions={recentlyDeletedVersions}
+          recentlyDeletedCount={recentlyDeletedCount}
+          lastDeployedAt={lastDeployedAt}
+          successMessage={successMessage}
+        />
       ) : (
         <>
       <div className="mx-auto w-full max-w-[1800px] pb-space-xl">
