@@ -5,6 +5,8 @@ const sharedNavigation = [
     title: 'Student Resident',
     items: [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
+      { label: 'College Org Chart', icon: 'account_tree', path: 'student-org-chart', href: '/student/organization-chart' },
+      { label: 'Fellow Duty Roster', icon: 'event_available', path: 'student-duty-roster', href: '/student/duty-roster' },
       { label: 'View my merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
       { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/pic-directory' },
     ],

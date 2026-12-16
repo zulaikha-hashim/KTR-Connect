@@ -8,6 +8,8 @@ use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
 use App\Http\Controllers\Admin\Hostel\HostelActivityHistoryController;
 use App\Http\Controllers\PicDirectoryController;
+use App\Http\Controllers\StudentOrganizationChartController;
+use App\Http\Controllers\StudentDutyRosterController;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
 use App\Models\BusSchedule;
@@ -36,24 +38,14 @@ Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
     ->middleware('auth')
     ->name('logout');
 
-Route::get('/student/dashboard', function (Request $request) {
-    return Inertia::render('Student/Dashboard', [
-        'activities' => ActivityApplication::query()
-            ->where('status', 'approved')
-            ->where('start_at', '>=', now())
-            ->orderBy('start_at')
-            ->get([
-                'id',
-                'activity_name',
-                'organization',
-                'start_at',
-                'venue',
-                'merit_tier',
-                'google_sheet_url',
-            ]),
-        'studentName' => $request->user()->name,
-    ]);
-})->middleware(['auth', 'role:student'])->name('student.dashboard');
+Route::middleware(['auth', 'role:student'])->group(function () {
+    Route::get('/student/dashboard', [StudentOrganizationChartController::class, 'dashboard'])
+        ->name('student.dashboard');
+    Route::get('/student/organization-chart', [StudentOrganizationChartController::class, 'index'])
+        ->name('student.organization-chart');
+    Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
+        ->name('student.duty-roster');
+});
 
 Route::get('/student/merit', function (Request $request) {
     $participations = ActivityParticipation::query()

@@ -1,4 +1,6 @@
 import AppLayout from '../../Components/AppLayout';
+import CollegeOrganizationChart from '../../Components/CollegeOrganizationChart';
+import { Link } from '@inertiajs/react';
 
 function formatActivityDate(value) {
   if (!value) return 'Date to be announced';
@@ -9,7 +11,7 @@ function formatActivityDate(value) {
     : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-export default function StudentDashboard({ activities = [], studentName = null }) {
+export default function StudentDashboard({ activities = [], currentDuty, orgMembers, studentName = null }) {
   return (
     <AppLayout profile={{ name: studentName || 'Student', description: 'Student' }}>
       <div className="mx-auto max-w-7xl space-y-6 py-8">
@@ -18,6 +20,50 @@ export default function StudentDashboard({ activities = [], studentName = null }
           <h1 className="mt-2 text-3xl font-bold tracking-tight">Student dashboard</h1>
           <p className="mt-2 max-w-2xl text-sm text-on-primary/80">Upcoming approved activities and registration information.</p>
         </header>
+
+        <section className="flex flex-col gap-4 rounded-2xl bg-surface-container-lowest p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-fixed text-primary">
+              <span aria-hidden="true" className="material-symbols-outlined">support_agent</span>
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-headline-sm font-bold text-on-surface">Fellow-In-Charge This Week</h2>
+              {currentDuty ? (
+                <>
+                  <p className="mt-1 truncate font-semibold text-on-surface">{currentDuty.fellow.name}</p>
+                  <p className="text-sm text-secondary">
+                    {currentDuty.fellow.position}
+                    {currentDuty.fellow.faculty_department ? ` · ${currentDuty.fellow.faculty_department}` : ''}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-secondary">Fellow-in-charge information is currently unavailable for this week.</p>
+              )}
+            </div>
+          </div>
+          <Link
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary-container px-4 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition hover:opacity-90"
+            href="/student/duty-roster"
+          >
+            View duty roster
+            <span aria-hidden="true" className="material-symbols-outlined text-lg">arrow_forward</span>
+          </Link>
+        </section>
+
+        <section id="college-org-chart" className="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm">
+          <header className="bg-primary px-6 py-4 text-on-primary">
+            <h2 className="text-xl font-bold">College Organization Chart</h2>
+            <p className="mt-1 text-sm text-on-primary/80">
+              See the college hierarchy and identify committee members.
+            </p>
+          </header>
+          <div className="p-4 sm:p-6">
+            <CollegeOrganizationChart members={orgMembers} />
+            <a className="mt-4 inline-flex text-sm font-semibold text-primary hover:underline" href="/student/organization-chart">
+              View full organization chart
+            </a>
+          </div>
+        </section>
 
         <section id="activities" className="rounded-2xl bg-surface-container-lowest p-6 shadow-sm">
           <h2 className="text-xl font-bold text-on-surface">Upcoming activities</h2>
