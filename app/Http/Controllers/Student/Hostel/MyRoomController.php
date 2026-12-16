@@ -26,6 +26,10 @@ class MyRoomController extends Controller
             );
         }
 
+        if (!$isDemoPreview) {
+            abort_unless($user->role === 'student', 403);
+        }
+
         $validated = $request->validate([
             'session' => ['nullable', 'integer', 'exists:hostel_academic_sessions,id'],
         ]);
