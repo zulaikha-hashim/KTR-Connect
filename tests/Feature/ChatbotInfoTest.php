@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ChatbotInfo;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -10,6 +11,13 @@ use Tests\TestCase;
 class ChatbotInfoTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+    }
 
     public function test_admin_initializes_chatbot_record_when_none_exists(): void
     {

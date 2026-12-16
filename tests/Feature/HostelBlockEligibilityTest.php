@@ -30,6 +30,12 @@ class HostelBlockEligibilityTest extends TestCase
 
     public function test_semester_override_leaves_existing_placement_and_other_semester_eligibility_intact(): void
     {
+        $admin = User::factory()->create([
+        'role' => 'admin',
+            ]);
+
+        $this->actingAs($admin);
+
         $firstSemester = $this->createSemester(1);
         $secondSemester = $this->createSemester(2);
         $block = HostelBlock::create([

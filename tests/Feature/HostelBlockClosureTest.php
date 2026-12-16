@@ -24,7 +24,13 @@ class HostelBlockClosureTest extends TestCase
         $this->withoutVite();
         $this->freezeTime();
 
-        User::factory()->create(['email' => 'hostel-demo-admin@example.invalid']);
+        $admin = User::factory()->create([
+            'email' => 'hostel-demo-admin@example.invalid',
+            'role' => 'admin',
+        ]);
+
+        $this->actingAs($admin);
+        
         $first = $this->createSession(1);
         $second = $this->createSession(2);
         $block = HostelBlock::create([
