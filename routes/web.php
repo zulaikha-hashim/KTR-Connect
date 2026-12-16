@@ -300,11 +300,18 @@ Route::get('/admin/activity-applications/{application}/document', [ActivityAppli
 // PIC DIRECTORY MANAGEMENT
 // =====================================================
 
-// Public PIC Directory (Read Only)
-Route::get(
+// Redirect old PIC Directory URL to Student Support
+Route::redirect(
     '/pic-directory',
-    [PicDirectoryController::class, 'publicIndex']
+    '/student/support'
 )->name('pic-directory.public');
+
+// Student Support - PIC Directory (Sprint 3)
+Route::get(
+    '/student/support',
+    [PicDirectoryController::class, 'studentIndex']
+)->middleware(['auth', 'role:student'])
+  ->name('student.support');
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
 

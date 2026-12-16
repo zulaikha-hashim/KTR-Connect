@@ -6,7 +6,7 @@ const sharedNavigation = [
     items: [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
       { label: 'View my merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
-      { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/pic-directory' },
+      { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/student/support' },
     ],
   },
   {
