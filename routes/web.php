@@ -472,26 +472,27 @@ Route::middleware(['auth', 'role:staff,admin'])->group(function () {
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
 
-// =====================================================
-//                  MERIT TYPE MANAGEMENT
-// =====================================================
-Route::prefix('admin/master-data/merit')->name('admin.master-data.merit.')->group(function () {
-    Route::get(
-        '/',
-        [\App\Http\Controllers\Admin\MeritTypeController::class, 'index']
-    )->name('index');
-    Route::post(
-        '/',
-        [\App\Http\Controllers\Admin\MeritTypeController::class, 'store']
-    )->name('store');
-    Route::put(
-        '/{meritType}',
-        [\App\Http\Controllers\Admin\MeritTypeController::class, 'update']
-    )->name('update');
-    Route::delete(
-        '/{meritType}',
-        [\App\Http\Controllers\Admin\MeritTypeController::class, 'destroy']
-    )->name('destroy');
+    // =====================================================
+    //                  MERIT TYPE MANAGEMENT
+    // =====================================================
+    Route::prefix('admin/master-data/merit')->name('admin.master-data.merit.')->group(function () {
+        Route::get(
+            '/',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'index']
+        )->name('index');
+        Route::post(
+            '/',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'store']
+        )->name('store');
+        Route::put(
+            '/{meritType}',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'update']
+        )->name('update');
+        Route::delete(
+            '/{meritType}',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'destroy']
+        )->name('destroy');
+    });
 });
 
 // STUDENT CAN VIEW MERIT
