@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\AcademicSession;
+use App\Models\ActivityApplication;
+use Illuminate\Validation\ValidationException;
 use App\Models\ParticipationImportBatch;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
@@ -12,6 +14,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -25,8 +28,8 @@ use Throwable;
 class StudentParticipationController extends Controller
 {
     private const COLUMNS = [
-        'participation' => ['matric_number', 'student_name', 'activity_name', 'activity_date'],
-        'committee' => ['matric_number', 'student_name', 'activity_name', 'position', 'activity_date'],
+        'participation' => ['matric_number', 'student_name', 'activity_name', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college', 'student_email'],
+        'committee' => ['matric_number', 'student_name', 'activity_name', 'position', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college', 'student_email'],
     ];
 
     private function modelFor(string $type): string
@@ -35,12 +38,26 @@ class StudentParticipationController extends Controller
         return $type === 'participation' ? StudentParticipation::class : StudentCommitteePosition::class;
     }
 
+    // Academic sessions use a name; applications use academic_year and semester.
+    private function approvedActivities(?AcademicSession $session)
+    {
+        $query = ActivityApplication::query()->where('status', 'approved')
+            ->whereNotNull('start_at')->whereNotNull('academic_year')->whereIn('semester', [1, 2]);
+        if (!$session || !preg_match('/\b(\d{4})\s*[\/\-]\s*(\d{4})\b/', $session->name, $year)) {
+            return $query->whereRaw('1 = 0');
+        }
+        $query->where('academic_year', $year[1].'/'.$year[2]);
+        if (preg_match('/\b(?:semester|sem)\s*[:\-]?\s*([12])\b/i', $session->name, $semester)) {
+            $query->where('semester', (int) $semester[1]);
+        }
+        return $query;
+    }
+
     public function index(Request $request): Response
     {
         $sessions = AcademicSession::orderByDesc('name')->get();
-        $default = $sessions->firstWhere('is_current', true)?->id ?? $sessions->first()?->id;
-        $sessionId = (int) $request->query('session', $default);
-        if (!$sessions->contains('id', $sessionId)) $sessionId = (int) $default;
+        $sessionId = (int) $request->query('session', 0);
+        if (!$sessions->contains('id', $sessionId)) $sessionId = 0;
 
         $batches = ParticipationImportBatch::query()
             ->where('academic_session_id', $sessionId)
@@ -87,16 +104,36 @@ class StudentParticipationController extends Controller
                         ->orWhere('student_name', 'like', $pattern)
                         ->orWhere('activity_name', 'like', $pattern)
                         ->orWhere('activity_date', 'like', $pattern);
+                    foreach (array_keys($this->studentDetailRules()) as $field) {
+                        if (Schema::hasColumn((new ($this->modelFor($type)))->getTable(), $field)) $q->orWhere($field, 'like', $pattern);
+                    }
                     if ($type === 'committee') $q->orWhere('position', 'like', $pattern);
                 });
             }
             $page = $type === 'participation' ? 'participation_page' : 'committee_page';
             $results[$type] = $query->orderBy($sort, $direction)->orderBy('id', $direction)
                 ->paginate(30, ['*'], $page)->withQueryString();
+            $records = $results[$type]->getCollection();
+            $merits = DB::table('activity_participations')
+                ->whereIn('activity_application_id', $records->pluck('activity_application_id')->filter()->unique()->values())
+                ->whereIn(DB::raw('UPPER(TRIM(student_id))'), $records->pluck('matric_number')->map(fn ($id) => strtoupper(trim($id)))->unique()->values())
+                ->get(['activity_application_id', 'student_id', 'merit_allocation'])
+                ->groupBy(fn ($row) => $row->activity_application_id.'|'.strtoupper(trim($row->student_id)));
+            $records->each(function ($record) use ($merits) {
+                $matches = $merits->get($record->activity_application_id.'|'.strtoupper(trim($record->matric_number)));
+                $record->setAttribute('merit_allocation', $matches?->count() === 1 ? $matches->first()->merit_allocation : null);
+            });
         }
         return Inertia::render('StudentParticipation', [
             'sessions' => $sessions->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'is_current' => $s->is_current])->all(),
-            'selectedSession' => $sessionId,
+            'selectedSession' => $sessionId ?: null,
+            'approvedApplications' => $this->approvedActivities($sessions->firstWhere('id', $sessionId))
+                ->orderByDesc('start_at')->get(['id', 'activity_name', 'academic_year', 'semester', 'start_at'])
+                ->map(fn ($a) => [
+                    'id' => $a->id, 'activity_name' => $a->activity_name,
+                    'academic_year' => $a->academic_year, 'semester' => $a->semester,
+                    'activity_date' => $a->start_at->format('Y-m-d'),
+                ])->values()->all(),
             'participations' => $results['participation'],
             'committees' => $results['committee'],
             'batches' => $batches->values()->all(),
@@ -111,8 +148,24 @@ class StudentParticipationController extends Controller
         $model = $this->modelFor($type);
         $validated = $request->validate([
             'academic_session_id' => ['required', 'integer', Rule::exists('academic_sessions', 'id')],
+            'activity_application_id' => ['required', 'integer', Rule::exists('activity_applications', 'id')],
             'file' => ['required', 'file', 'max:10240', 'mimes:csv,txt,xls,xlsx,ods'],
         ]);
+        $application = $this->approvedActivities(AcademicSession::find($validated['academic_session_id']))
+            ->whereKey($validated['activity_application_id'])->first();
+        if (!$application) {
+            throw ValidationException::withMessages(['activity_application_id' => 'Select an approved activity for this academic session.']);
+        }
+        $table = (new $model)->getTable();
+        if (!Schema::hasColumns($table, ['activity_application_id', ...array_keys($this->studentDetailRules())])) {
+            return back()->withErrors(['file' => 'The participation database needs the activity-link and student-details migrations before importing.']);
+        }
+        $missingFillable = array_diff(['activity_application_id', ...array_keys($this->studentDetailRules())], (new $model)->getFillable());
+        if ($missingFillable) {
+            return back()->withErrors(['file' => 'The participation model must allow the new student-detail fields before importing.']);
+        }
+        $activityName = ParticipationText::normalize($application->activity_name, true);
+        $activityDate = $application->start_at->format('Y-m-d');
         $file = $request->file('file');
         $extension = strtolower($file->getClientOriginalExtension());
         if (!in_array($extension, ['csv', 'xls', 'xlsx', 'ods'], true)) {
@@ -125,14 +178,36 @@ class StudentParticipationController extends Controller
             $spreadsheet = $reader->load($file->getRealPath());
             $sheet = $spreadsheet->getActiveSheet();
             $columns = self::COLUMNS[$type];
-            $headers = [];
+            $columnMap = [];
             $lastCol = Coordinate::columnIndexFromString($sheet->getHighestDataColumn(1));
             for ($col = 1; $col <= $lastCol; $col++) {
-                $headers[] = strtolower(trim(ltrim((string) $sheet->getCell([$col, 1])->getValue(), "\xEF\xBB\xBF")));
+                $header = $this->normalizeHeader((string) $sheet->getCell([$col, 1])->getValue());
+                if (!in_array($header, $columns, true)) continue;
+                if (isset($columnMap[$header])) {
+                    return back()->withErrors(['file' => "Multiple columns match {$header}. Remove the duplicate column."]);
+                }
+                $columnMap[$header] = $col;
             }
-            while ($headers && end($headers) === '') array_pop($headers);
-            if ($headers !== $columns) {
-                return back()->withErrors(['file' => 'Incorrect headings. Expected: '.implode(', ', $columns).'. Found: '.implode(', ', $headers)]);
+
+            // Only student information is compulsory in the spreadsheet.
+            $requiredColumns = ['matric_number', 'student_name'];
+
+            if ($type === 'committee') {
+                $requiredColumns[] = 'position';
+            }
+
+            $missingColumns = array_diff(
+            $requiredColumns,
+            array_keys($columnMap)
+            );
+
+            if (!empty($missingColumns)) {
+                return back()->withErrors([
+                    'file' => 'Missing required columns: '
+                        . implode(', ', $missingColumns)
+                        . '. The file must contain student names '
+                        . 'and matric numbers.'
+                ]);
             }
 
             $report = ['type' => $type, 'filename' => $file->getClientOriginalName(), 'imported' => 0,
@@ -146,12 +221,59 @@ class StudentParticipationController extends Controller
             for ($r = 2; $r <= $highest; $r++) {
                 $values = [];
                 $cells = [];
-                foreach ($columns as $i => $heading) {
-                    $cell = $sheet->getCell([$i + 1, $r]);
+
+                // Read recognised columns using the header mapping.
+                foreach ($columnMap as $heading => $columnIndex) {
+                    $cell = $sheet->getCell([$columnIndex, $r]);
+
                     $cells[$heading] = $cell;
-                    $values[$heading] = trim((string) ($cell->getValue() ?? ''));
+
+                    $values[$heading] = trim(
+                        (string) (in_array($heading, ['ic_number', 'phone_number', 'matric_number'], true) ? $cell->getFormattedValue() : ($cell->getValue() ?? ''))
+                    );
                 }
-                if (!array_filter($values, fn ($value) => $value !== '')) continue;
+
+                // Skip rows that contain no relevant student information.
+                if (!array_filter(
+                    $values,
+                    fn ($value) => $value !== ''
+                )) {
+                    continue;
+                }
+
+                // Validate activity information if the file provides it.
+                if (!empty($values['activity_name'])) {
+                    $uploadedActivityName = ParticipationText::normalize(
+                        $values['activity_name'],
+                        true
+                    );
+
+                    if ($uploadedActivityName !== $activityName) {
+                        return back()->withErrors([
+                            'file' => "Row {$r}: The activity name does "
+                                . "not match the selected activity."
+                        ]);
+                    }
+                }
+
+                if (!empty($values['activity_date'])) {
+                    $uploadedActivityDate = $this->normalizeDate(
+                        $cells['activity_date'],
+                        $isCsv
+                    );
+
+                    if ($uploadedActivityDate !== $activityDate) {
+                        return back()->withErrors([
+                            'file' => "Row {$r}: The activity date does "
+                                . "not match the selected activity."
+                        ]);
+                    }
+                }
+
+                // Automatically retrieve activity information from the
+                // approved activity selected by the staff member.
+                $values['activity_name'] = $activityName;
+                $values['activity_date'] = $activityDate;
                 $report['processed']++;
                 if ($report['processed'] > 5000) return back()->withErrors(['file' => 'Maximum 5,000 nonempty rows per file.']);
 
@@ -159,13 +281,15 @@ class StudentParticipationController extends Controller
                 $values['student_name'] = ParticipationText::normalize($values['student_name']);
                 $values['activity_name'] = ParticipationText::normalize($values['activity_name'], true);
                 if ($type === 'committee') $values['position'] = strtoupper($values['position']);
-                $date = $this->normalizeDate($cells['activity_date'], $isCsv);
-                $values['activity_date'] = $date ?? $values['activity_date'];
+                $date = $activityDate;
+                $values['activity_date'] = $activityDate;
+                $values = array_replace($values, $this->studentDetails($values));
                 $rules = [
                     'matric_number' => ['required', 'string', 'max:40', 'regex:/^[A-Z0-9\/-]+$/'],
                     'student_name' => ['required', 'string', 'max:255'],
                     'activity_name' => ['required', 'string', 'max:255'],
                     'activity_date' => ['required', 'date_format:Y-m-d'],
+                    ...$this->studentDetailRules(),
                 ];
                 if ($type === 'committee') $rules['position'] = ['required', Rule::in(['AJK', 'HOD', 'MT'])];
                 $validator = Validator::make($values, $rules);
@@ -177,6 +301,9 @@ class StudentParticipationController extends Controller
                         $report['errors'][] = ['row' => $r, 'message' => implode(' ', $msgs)];
                     }
                     continue;
+                }
+                if ($values['activity_name'] !== $activityName || $values['activity_date'] !== $activityDate) {
+                    return back()->withErrors(['file' => 'Row '.$r.' does not match the selected activity name and start date ('.$activityName.', '.$activityDate.'). No records were imported.']);
                 }
                 $key = $values['activity_name'] . '|' . $values['activity_date'];
                 if ($activityKey !== null && $key !== $activityKey) {
@@ -191,7 +318,7 @@ class StudentParticipationController extends Controller
 
             // A file is a batch. Each successfully inserted row is associated with that batch.
             // Duplicate rows already present in another batch are skipped and remain owned by their original batch.
-            DB::transaction(function () use ($validated, $file, $model, $type, $rows, &$report) {
+            DB::transaction(function () use ($validated, $file, $model, $type, $rows, &$report, $application) {
                 $first = $rows[0]['values'];
                 $batch = ParticipationImportBatch::create([
                     'academic_session_id' => (int) $validated['academic_session_id'],
@@ -211,10 +338,30 @@ class StudentParticipationController extends Controller
                     $details = [
                         'student_name' => $v['student_name'],
                         'import_batch_id' => $batch->id,
+                        ...$this->studentDetails($v),
                     ];
                     if ($type === 'committee') $details['position'] = $v['position'];
                     try {
-                        $record = $model::query()->createOrFirst($unique, $details);
+                        $record = $model::query()->createOrFirst($unique, [
+                            ...$details, 'activity_application_id' => $application->id,
+                        ]);
+                        if (!$record->wasRecentlyCreated && $record->activity_application_id === null) {
+                            // Staff explicitly selected this activity and uploaded the matching row again.
+                            // Keep the original record and its original file ownership.
+                            $record->update(['activity_application_id' => $application->id, ...array_filter($this->studentDetails($v), fn ($value) => $value !== null)]);
+                            $report['linked'] = ($report['linked'] ?? 0) + 1;
+                            continue;
+                        }
+                        if (!$record->wasRecentlyCreated && (int) $record->activity_application_id !== (int) $application->id) {
+                            $report['invalid']++;
+                            if (count($report['errors']) < 100) {
+                                $report['errors'][] = ['row' => $row['row'], 'message' => 'Another linked activity has the same matric number, activity name and date. Review that record before importing.'];
+                            }
+                            continue;
+                        }
+                        if (!$record->wasRecentlyCreated) {
+                            $record->update(array_filter($this->studentDetails($v), fn ($value) => $value !== null));
+                        }
                         $report[$record->wasRecentlyCreated ? 'imported' : 'duplicates']++;
                     } catch (Throwable $e) {
                         $report['invalid']++;
@@ -255,11 +402,22 @@ class StudentParticipationController extends Controller
             'student_name' => ['required', 'string', 'max:255'],
             'activity_name' => ['required', 'string', 'max:255'],
             'activity_date' => ['required', 'date_format:Y-m-d'],
+            ...$this->studentDetailRules(),
             ...($type === 'committee' ? ['position' => ['required', Rule::in(['AJK', 'HOD', 'MT'])]] : []),
         ]);
+        foreach (array_keys($this->studentDetailRules()) as $field) {
+            if (array_key_exists($field, $data)) {
+                $value = trim((string) ($data[$field] ?? ''));
+                $data[$field] = $value === '' ? null : ($field === 'student_email' ? strtolower($value) : $value);
+            }
+        }
         $data['matric_number'] = strtoupper(trim($data['matric_number']));
         $data['student_name'] = ParticipationText::normalize($data['student_name']);
         $data['activity_name'] = ParticipationText::normalize($data['activity_name'], true);
+        if ($item->activity_application_id && ($data['activity_name'] !== $item->activity_name
+            || $data['activity_date'] !== $item->activity_date->format('Y-m-d'))) {
+            return back()->withErrors(['activity_name' => 'The activity and date of a linked record cannot be changed. Import under the correct activity instead.']);
+        }
         $existing = $model::query()->where('academic_session_id', $item->academic_session_id)
             ->where('matric_number', $data['matric_number'])
             ->where('activity_name', $data['activity_name'])
@@ -315,6 +473,84 @@ class StudentParticipationController extends Controller
             return $deleted;
         });
         return back()->with('notice', "Deleted {$count} {$type} records.");
+    }
+
+    private function studentDetailRules(): array
+    {
+        return [
+            'gender' => ['nullable', 'string', 'max:32'],
+            'ic_number' => ['nullable', 'string', 'max:32'],
+            'phone_number' => ['nullable', 'string', 'max:32'],
+            'faculty' => ['nullable', 'string', 'max:255'],
+            'current_college' => ['nullable', 'string', 'max:255'],
+            'student_email' => ['nullable', 'email', 'max:255'],
+        ];
+    }
+
+    private function studentDetails(array $values): array
+    {
+        $details = [];
+        foreach (array_keys($this->studentDetailRules()) as $field) {
+            $value = trim((string) ($values[$field] ?? ''));
+            $details[$field] = $value === '' ? null : ($field === 'student_email' ? strtolower($value) : $value);
+        }
+        return $details;
+    }
+
+    private function normalizeHeader(string $header): string
+    {
+        $header = preg_replace('/^\xEF\xBB\xBF/', '', $header);
+        $header = strtolower(trim($header));
+
+        // Remove additional instructions in brackets.
+        $header = preg_replace('/\([^)]*\)/', '', $header);
+
+        // Standardise spaces, underscores and punctuation.
+        $header = preg_replace('/[^a-z0-9]+/', '_', $header);
+        $header = trim($header, '_');
+
+        return match ($header) {
+            'matric_number',
+            'matric_no',
+            'matric',
+            'no_matrix',
+            'no_matric',
+            'no_matrik',
+            'matriculation_number',
+            'student_id',
+            'student_number' => 'matric_number',
+
+            'student_name',
+            'full_name',
+            'name',
+            'nama',
+            'nama_penuh',
+            'nama_pelajar' => 'student_name',
+
+            'gender', 'sex', 'jantina' => 'gender',
+            'ic_number', 'ic_no', 'ic', 'identity_card', 'identity_card_number', 'national_id', 'no_kp', 'no_ic' => 'ic_number',
+            'phone_number', 'phone', 'mobile', 'mobile_number', 'contact_number', 'telephone_number', 'no_telefon' => 'phone_number',
+            'faculty', 'faculty_name', 'fakulti' => 'faculty',
+            'current_college', 'college', 'residential_college', 'current_residence', 'current_stayed_college', 'kolej_kediaman' => 'current_college',
+            'email', 'e_mail', 'student_email', 'email_address', 'institutional_email' => 'student_email',
+
+            'activity_name',
+            'program_name',
+            'programme_name',
+            'event_name' => 'activity_name',
+
+            'activity_date',
+            'program_date',
+            'programme_date',
+            'event_date' => 'activity_date',
+
+            'position',
+            'committee_position',
+            'committee_role',
+            'jawatan' => 'position',
+
+            default => $header,
+        };
     }
 
     private function normalizeDate(Cell $cell, bool $isCsv): ?string

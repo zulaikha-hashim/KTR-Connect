@@ -13,18 +13,21 @@ const files = {
     { label: 'Excel Template', href: '/templates/committee_template.xlsx' },
   ],
 };
+const detailFields = [['gender', 'Gender'], ['ic_number', 'IC Number'], ['phone_number', 'Phone'], ['faculty', 'Faculty'], ['current_college', 'Current College'], ['student_email', 'Student Email']];
 const blankRecord = { matric_number: '', student_name: '', activity_name: '', activity_date: '', position: 'AJK' };
 const inputClass = 'mt-1 w-full rounded-lg border border-surface-container bg-surface-container-low p-3 text-on-surface';
 function Icon({ children }) { return <span className="material-symbols-outlined">{children}</span>; }
 
-function UploadBox({ kind, title, explanation, sessionId }) {
+function UploadBox({ kind, title, explanation, sessionId, activityId }) {
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [localError, setLocalError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const canUpload = Boolean(sessionId && activityId);
 
   const changeFile = (event) => {
+    if (!canUpload || uploading) return;
     const next = event.target.files?.[0] ?? null;
     setLocalError('');
     if (next && !/\.(csv|xls|xlsx)$/i.test(next.name)) {
@@ -44,9 +47,10 @@ function UploadBox({ kind, title, explanation, sessionId }) {
 
   const submit = (event) => {
     event.preventDefault();
-    if (!file || !sessionId || uploading) return;
+    if (!canUpload || !file || uploading) return;
     const payload = new FormData();
     payload.append('academic_session_id', String(sessionId));
+    payload.append('activity_application_id', String(activityId));
     payload.append('file', file);
     setUploading(true);
     setLocalError('');
@@ -54,7 +58,7 @@ function UploadBox({ kind, title, explanation, sessionId }) {
       forceFormData: true,
       preserveScroll: true,
       onProgress: (e) => setProgress(e.percentage ?? 0),
-      onError: (errors) => setLocalError(errors.file || errors.academic_session_id || 'The upload could not be completed.'),
+      onError: (errors) => setLocalError(errors.file || errors.activity_application_id || errors.academic_session_id || 'The upload could not be completed.'),
       onSuccess: () => { setFile(null); if (inputRef.current) inputRef.current.value = ''; },
       onFinish: () => setUploading(false),
     });
@@ -75,16 +79,16 @@ function UploadBox({ kind, title, explanation, sessionId }) {
         ))}
       </div>
       <form onSubmit={submit} className="mt-5">
-        <label htmlFor={`upload-${kind}`} className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-surface-container-low p-8 text-center">
-          <Icon>file_upload</Icon>
+        <label htmlFor={`upload-${kind}`} className={`flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-surface-container-low p-8 text-center ${canUpload && !uploading ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}>
+          <Icon>{canUpload ? "file_upload" : "lock"}</Icon>
           <span className="font-semibold text-on-surface">Choose CSV / Excel file</span>
-          <span className="text-xs text-secondary">CSV, XLS or XLSX · Maximum 10 MB</span>
+          <span className="text-xs text-secondary">{canUpload ? "CSV, XLS or XLSX · Maximum 10 MB" : "Select an academic session and approved activity first."}</span>
         </label>
-        <input id={`upload-${kind}`} ref={inputRef} type="file" accept=".csv,.xls,.xlsx" onChange={changeFile} className="sr-only" />
+        <input id={`upload-${kind}`} ref={inputRef} type="file" accept=".csv,.xls,.xlsx" onChange={changeFile} disabled={!canUpload || uploading} className="sr-only" />
         {file && <p className="mt-3 break-all text-sm text-on-surface">Selected: {file.name}</p>}
         {localError && <p role="alert" className="mt-3 text-sm text-red-600">{localError}</p>}
         {uploading && <p className="mt-2 text-sm text-secondary">Uploading: {progress}%</p>}
-        <button disabled={!file || !sessionId || uploading} type="submit" className="mt-5 w-full rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-50">
+        <button disabled={!canUpload || !file || uploading} type="submit" className="mt-5 w-full rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-50">
           {uploading ? 'Importing...' : `Import ${title}`}
         </button>
       </form>
@@ -112,7 +116,7 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
         <div className="min-w-[220px] flex-1">
           <label htmlFor={`search-${kind}`} className="block text-sm font-semibold">Search any column</label>
           <input id={`search-${kind}`} type="search" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Matric, name, activity, date..." className={inputClass} />
+            placeholder="Matric, name, faculty, activity..." className={inputClass} />
         </div>
         <button type="submit" className="rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary">Search</button>
         <button type="button" className="rounded-lg bg-surface-container-low px-4 py-3 font-semibold text-primary"
@@ -147,15 +151,18 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
       <div className="mt-4 overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="bg-surface-container-low text-on-surface"><tr>
-            {['Matric Number', 'Student Name', 'Activity Name', ...(kind === 'committee' ? ['Position'] : []), 'Activity Date', 'Source File', 'Actions'].map((header) => <th key={header} className="p-3">{header}</th>)}
+            {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Current College', 'Role', 'Merit', 'Actions'].map((header) => <th key={header} className="p-3">{header}</th>)}
           </tr></thead>
           <tbody>{records.map((record) => <tr key={record.id} className="border-b border-surface-container">
-            <td className="p-3">{record.matric_number}</td>
-            <td className="p-3">{record.student_name}</td>
-            <td className="p-3">{record.activity_name}</td>
-            {kind === 'committee' && <td className="p-3">{record.position}</td>}
-            <td className="p-3">{String(record.activity_date).slice(0, 10)}</td>
-            <td className="p-3 text-xs text-secondary">{record.import_batch?.original_filename || 'Legacy record'}</td>
+            <td className="p-3">{record.student_name}<div className="text-xs text-secondary">{record.activity_name} · {String(record.activity_date).slice(0, 10)}</div></td>
+            <td className="p-3 whitespace-nowrap">{record.matric_number}</td>
+            <td className="p-3">{record.gender || '—'}</td>
+            <td className="p-3 whitespace-nowrap">{record.ic_number || '—'}</td>
+            <td className="p-3 whitespace-nowrap">{record.phone_number || '—'}</td>
+            <td className="p-3">{record.faculty || '—'}</td>
+            <td className="p-3">{record.current_college || '—'}</td>
+            <td className="p-3">{kind === 'committee' ? record.position : 'Participant'}</td>
+            <td className="p-3">{record.merit_allocation ?? '—'}</td>
             <td className="p-3"><div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => onEdit(kind, record)} className="rounded-lg bg-surface-container-low px-3 py-2 font-semibold text-primary">Edit</button>
               <button type="button" onClick={() => onDelete(kind, record)} className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700">Delete</button>
@@ -177,7 +184,10 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
 
 const defaultFilter = { search: '', sort: 'activity_date', direction: 'desc', batch: 'all' };
 
-export default function StudentParticipation({ sessions = [], selectedSession = null, participations, committees, filters = {}, importReport = null, notice = null, batches = [] }) {
+export default function StudentParticipation({ sessions = [], selectedSession = null, participations, committees, filters = {}, importReport = null, notice = null, batches = [], approvedApplications = [] }) {
+  const [activityId, setActivityId] = useState('');
+  const chosenActivity = approvedApplications.find((a) => String(a.id) === String(activityId));
+  useEffect(() => { setActivityId(''); }, [selectedSession]);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(blankRecord);
   const [editError, setEditError] = useState({});
@@ -217,9 +227,9 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
   };
 
   const openEdit = (kind, record) => {
-    setEditing({ kind, id: record.id });
+    setEditing({ kind, id: record.id, linked: Boolean(record.activity_application_id) });
     setForm({ matric_number: record.matric_number, student_name: record.student_name, activity_name: record.activity_name,
-      activity_date: String(record.activity_date).slice(0, 10), position: record.position || 'AJK' });
+      activity_date: String(record.activity_date).slice(0, 10), position: record.position || 'AJK', ...Object.fromEntries(detailFields.map(([key]) => [key, record[key] ?? ''])) });
     setEditError({});
   };
   const saveEdit = (event) => {
@@ -282,9 +292,24 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
       <div className="mt-6 max-w-sm">
         <label htmlFor="participation-session" className="block font-semibold text-on-surface">Academic Session</label>
         <select id="participation-session" className={inputClass} value={selectedSession || ''}
-          onChange={(e) => router.get('/staff/participation-records', { session: e.target.value }, { preserveScroll: true })}>
+          onChange={(e) => { setActivityId(''); router.get('/staff/participation-records', { session: e.target.value }, { preserveScroll: true }); }}>
+          <option value="">Choose an academic session</option>
           {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.is_current ? ' (Current)' : ''}</option>)}
         </select>
+      </div>
+      <div className="mt-4 max-w-xl">
+        <label htmlFor="approved-activity" className="block font-semibold text-on-surface">Select Approved Activity *</label>
+        <select id="approved-activity" disabled={!selectedSession} className={inputClass} value={chosenActivity ? activityId : ''}
+          onChange={(e) => setActivityId(e.target.value)}>
+          <option value="">Choose an approved activity</option>
+          {approvedApplications.map((a) => <option key={a.id} value={String(a.id)}>
+            {a.activity_name} — {a.activity_date} · Semester {a.semester}
+          </option>)}
+        </select>
+        <p className="mt-2 text-sm text-secondary">{chosenActivity
+          ? `Activity date (${chosenActivity.activity_date}) and name are filled automatically. You can upload Google Forms responses directly.`
+          : !selectedSession ? 'Select an academic session first.' : approvedApplications.length ? 'Select an activity before importing either record type.'
+          : 'No approved activities match this academic session.'}</p>
       </div>
       {notice && <div role="status" className="mt-5 rounded-lg bg-green-100 p-4 text-green-800">{notice}</div>}
       {importReport && <section role="status" className="mt-6 rounded-xl bg-surface-container-lowest p-5 shadow-sm">
@@ -293,6 +318,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           {[['Rows processed', importReport.processed], ['Imported', importReport.imported], ['Duplicates skipped', importReport.duplicates], ['Invalid', importReport.invalid]].map(([label, number]) =>
             <div key={label} className="rounded-lg bg-surface-container-low p-3"><div className="text-2xl font-bold">{number}</div><div className="text-sm text-secondary">{label}</div></div>)}
         </div>
+        {importReport.linked > 0 && <p className="mt-3 text-sm text-secondary">Existing records linked to selected activity: {importReport.linked}</p>}
         {importReport.errors?.length > 0 && <div className="mt-4">
           <h3 className="font-semibold">Rows needing correction</h3>
           <ul className="mt-2 max-h-64 list-disc overflow-y-auto pl-6 text-sm text-red-700">
@@ -302,8 +328,8 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
         </div>}
       </section>}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <UploadBox key={`participation-${selectedSession}`} kind="participation" title="Participation Records" explanation="Upload students who participated in activities." sessionId={selectedSession} />
-        <UploadBox key={`committee-${selectedSession}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} />
+        <UploadBox key={`participation-${selectedSession}-${chosenActivity?.id ?? "none"}`} kind="participation" title="Participation Records" explanation="Upload students who participated in activities." sessionId={selectedSession} activityId={chosenActivity?.id} />
+        <UploadBox key={`committee-${selectedSession}-${chosenActivity?.id ?? "none"}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} activityId={chosenActivity?.id} />
       </div>
       <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
         <h2 className="font-headline-sm font-bold text-on-surface">Uploaded Activity Files ({batches.length})</h2>
@@ -339,7 +365,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           <button type="button" onClick={() => setTab('committee')} className={`rounded-lg px-4 py-2 font-semibold ${tab === 'committee' ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-primary'}`}>Committee Positions</button>
         </div>
         <button type="button" className="rounded-lg border border-red-300 px-4 py-2 font-semibold text-red-700"
-          onClick={() => { setConfirmText(''); setDeleteError(''); setBulkDelete({ kind: tab, scope: 'session' }); }}>
+          disabled={!selectedSession} onClick={() => { setConfirmText(''); setDeleteError(''); setBulkDelete({ kind: tab, scope: 'session' }); }}>
           Delete All {tab === 'participation' ? 'Participation' : 'Committee'} Records...
         </button>
       </div>
@@ -354,7 +380,12 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
         <form onSubmit={saveEdit} className="mt-4 space-y-3">
           {[['matric_number', 'Matric Number', 'text'], ['student_name', 'Student Name', 'text'], ['activity_name', 'Activity Name', 'text'], ['activity_date', 'Activity Date', 'date']].map(([key, label, type]) => <div key={key}>
             <label className="block font-semibold" htmlFor={`edit-${key}`}>{label}</label>
-            <input id={`edit-${key}`} type={type} required className={inputClass} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+            <input id={`edit-${key}`} type={type} required readOnly={editing.linked && ['activity_name', 'activity_date'].includes(key)} className={inputClass} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+            {editError[key] && <p className="mt-1 text-sm text-red-600">{editError[key]}</p>}
+          </div>)}
+          {detailFields.map(([key, label]) => <div key={key}>
+            <label className="block font-semibold" htmlFor={`edit-${key}`}>{label}</label>
+            <input id={`edit-${key}`} type={key === 'student_email' ? 'email' : 'text'} className={inputClass} value={form[key] ?? ''} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
             {editError[key] && <p className="mt-1 text-sm text-red-600">{editError[key]}</p>}
           </div>)}
           {editing.kind === 'committee' && <div>
