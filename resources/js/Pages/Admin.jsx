@@ -158,6 +158,7 @@ function Icon({ children, className = '' }) {
 export default function Admin({
   applications: submittedApplications = [],
   chatbot = null,
+  chatbotLogs = [],
   showChatbot = false,
   successMessage = null,
   notificationWarning = null,
