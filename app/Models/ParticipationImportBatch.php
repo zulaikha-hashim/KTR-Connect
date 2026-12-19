@@ -9,9 +9,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class ParticipationImportBatch extends Model
 {
     protected $fillable = [
-        'academic_session_id', 'type', 'original_filename',
+        'academic_session_id', 'type', 'original_filename', 'stored_path',
         'activity_name', 'activity_date', 'imported_count', 'duplicate_count', 'invalid_count',
     ];
+
+    protected $hidden = ['stored_path'];
 
     protected $casts = ['activity_date' => 'date:Y-m-d'];
 

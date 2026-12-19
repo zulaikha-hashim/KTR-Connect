@@ -147,6 +147,23 @@ Route::get('/activity-applications/{application}/students/csv', [ActivityApplica
 
 });
 
+Route::post(
+    '/staff/participation-records/awarded/{type}',
+    [StudentParticipationController::class, 'importAwarded']
+)->whereIn('type', ['participation', 'committee']);
+
+Route::patch(
+    '/staff/participation-records/awarded/{type}/{record}',
+    [StudentParticipationController::class, 'updateAwarded']
+)->whereIn('type', ['participation', 'committee'])
+ ->whereNumber('record');
+
+Route::delete(
+    '/staff/participation-records/awarded/{type}/{record}',
+    [StudentParticipationController::class, 'deleteAwarded']
+)->whereIn('type', ['participation', 'committee'])
+ ->whereNumber('record');
+
 Route::middleware(['auth', 'role:admin'])->group(function () {
 
 Route::get('/admin/dashboard', function () {
@@ -305,6 +322,13 @@ Route::get('/admin/activity-applications/{application}/document', [ActivityAppli
 // =====================================================
 // PIC DIRECTORY MANAGEMENT
 // =====================================================
+
+// Student Support - PIC Directory (Sprint 3)
+Route::get(
+    '/student/support',
+    [PicDirectoryController::class, 'studentIndex']
+)->middleware(['auth', 'role:student'])
+  ->name('student.support');
 
 // Public PIC Directory (Read Only)
 Route::get(
@@ -497,6 +521,20 @@ Route::middleware(['auth', 'role:staff,admin'])->group(function () {
      [StudentParticipationController::class, 'destroyAll']
  )->whereIn('type', ['participation', 'committee'])
   ->name('staff.participation.destroy-all');
+
+// Preview original uploaded spreadsheet
+Route::get(
+    '/staff/participation-records/uploads/{batch}/preview',
+    [StudentParticipationController::class, 'previewOriginal']
+)->whereNumber('batch')
+  ->name('staff.participation.uploads.preview');
+
+// Download original uploaded spreadsheet
+Route::get(
+    '/staff/participation-records/uploads/{batch}/download',
+    [StudentParticipationController::class, 'downloadOriginal']
+)->whereNumber('batch')
+  ->name('staff.participation.uploads.download');
 
  // Delete records from one uploaded file
  Route::delete(
