@@ -164,6 +164,27 @@ Route::delete(
 )->whereIn('type', ['participation', 'committee'])
  ->whereNumber('record');
 
+// =====================================================
+    // LIVE ATTENDANCE TRACKING
+    // =====================================================
+
+    Route::middleware(['auth', 'role:staff,admin'])->group(function () {
+    Route::get('/staff/live-attendance', [
+        \App\Http\Controllers\StaffAttendanceController::class,
+        'index'
+    ]);
+
+    Route::post('/staff/live-attendance', [
+        \App\Http\Controllers\StaffAttendanceController::class,
+        'store'
+    ]);
+
+    Route::post('/staff/live-attendance/{window}/confirm', [
+        \App\Http\Controllers\StaffAttendanceController::class,
+        'confirm'
+    ])->whereNumber('window');
+});
+
 Route::middleware(['auth', 'role:admin'])->group(function () {
 
 Route::get('/admin/dashboard', function () {
