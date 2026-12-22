@@ -46,11 +46,17 @@ class AuthenticatedSessionController extends Controller
             ]);
         }
 
-        if (! Auth::attempt([
+        $credentials = [
             'email' => $email,
             'password' => $validated['password'],
             'role' => $validated['role'],
-        ], $request->boolean('remember'))) {
+        ];
+
+        if ($validated['role'] === 'student') {
+            $credentials['account_status'] = 'active';
+        }
+
+        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             RateLimiter::hit($rateLimitKey, 60);
 
             throw ValidationException::withMessages([

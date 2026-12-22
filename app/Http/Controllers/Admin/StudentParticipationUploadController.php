@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +21,69 @@ class StudentParticipationUploadController extends Controller
 {
     private const MAX_IMPORT_ROWS = 10000;
 
+    public function addRegisteredStudent(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'student_id' => ['required', 'string', 'max:64'],
+            'academic_year' => ['required', 'string', 'regex:/^\d{4}\/\d{4}$/'],
+            'semester' => ['required', 'integer', 'between:1,2'],
+            'activity_application_id' => ['required', 'integer', Rule::exists('activity_applications', 'id')],
+            'merit_allocation' => ['required', 'integer', 'between:1,1000'],
+            'role' => ['required', Rule::in(['MT', 'Volunteers', 'Participant', 'Crew'])],
+        ]);
+
+        $studentId = strtoupper(trim($validated['student_id']));
+        $student = User::query()
+            ->where('role', 'student')
+            ->where('account_status', 'active')
+            ->whereRaw('UPPER(TRIM(student_id)) = ?', [$studentId])
+            ->first();
+
+        if (! $student) {
+            throw ValidationException::withMessages([
+                'student_id' => 'No active student account was found for this matric number.',
+            ]);
+        }
+
+        $application = $this->approvedApplicationsFor($request)
+            ->whereKey($validated['activity_application_id'])
+            ->where('academic_year', $validated['academic_year'])
+            ->where('semester', $validated['semester'])
+            ->first();
+
+        if (! $application) {
+            throw ValidationException::withMessages([
+                'activity_application_id' => 'Choose an approved activity in the selected semester and session.',
+            ]);
+        }
+
+        $participation = ActivityParticipation::query()->firstOrCreate(
+            [
+                'activity_application_id' => $application->id,
+                'academic_year' => $validated['academic_year'],
+                'semester' => $validated['semester'],
+                'student_id' => $studentId,
+            ],
+            [
+                'student_name' => $student->name,
+                'student_email' => $student->email,
+                'role' => $validated['role'],
+                'merit_allocation' => $validated['merit_allocation'],
+            ],
+        );
+
+        if (! $participation->wasRecentlyCreated) {
+            throw ValidationException::withMessages([
+                'student_id' => 'This student is already assigned to the selected activity.',
+            ]);
+        }
+
+        return redirect()->route($this->uploadRouteName($request, 'create'), [
+            'academic_year' => $validated['academic_year'],
+            'semester' => $validated['semester'],
+        ])->with('success', "Added {$student->name} to {$application->activity_name}.");
+    }
+
     public function create(Request $request): Response
     {
         $academicYear = $request->query('academic_year');
@@ -30,8 +95,7 @@ class StudentParticipationUploadController extends Controller
         $activitySearch = is_string($activitySearch) ? trim($activitySearch) : '';
 
         return Inertia::render('UploadStudentName', [
-            'approvedApplications' => ActivityApplication::query()
-                ->where('status', 'approved')
+            'approvedApplications' => $this->approvedApplicationsFor($request)
                 ->whereNotNull('academic_year')
                 ->whereNotNull('semester')
                 ->orderByDesc('created_at')
@@ -39,6 +103,10 @@ class StudentParticipationUploadController extends Controller
             'participations' => $validSession && $activitySearch !== '' && mb_strlen($activitySearch) <= 100
                 ? ActivityParticipation::query()
                     ->with('activityApplication:id,activity_name')
+                    ->when($request->user()->role === 'staff', fn ($query) => $query->whereHas(
+                        'activityApplication',
+                        fn ($applicationQuery) => $applicationQuery->where('felo_id', $request->user()->id),
+                    ))
                     ->where('academic_year', $academicYear)
                     ->where('semester', $semester)
                     ->when($activitySearch !== '', fn ($query) => $query->whereHas(
@@ -55,6 +123,12 @@ class StudentParticipationUploadController extends Controller
                 : ['data' => [], 'links' => [], 'total' => 0],
             'selectedSession' => $validSession ? "{$academicYear}|{$semester}" : '',
             'activitySearch' => $activitySearch,
+            'uploadPath' => $request->user()->role === 'staff'
+                ? '/staff/students/upload'
+                : '/admin/students/upload',
+            'participationPath' => $request->user()->role === 'staff'
+                ? '/staff/students'
+                : '/admin/students',
             'studentPreview' => session()->pull('studentPreview'),
             'successMessage' => session('success'),
         ]);
@@ -71,9 +145,8 @@ class StudentParticipationUploadController extends Controller
             'csv_file' => ['required', 'file', 'extensions:csv', 'max:10240'],
         ]);
 
-        $application = ActivityApplication::query()
+        $application = $this->approvedApplicationsFor($request)
             ->whereKey($validated['activity_application_id'])
-            ->where('status', 'approved')
             ->where('academic_year', $validated['academic_year'])
             ->where('semester', $validated['semester'])
             ->first();
@@ -91,7 +164,7 @@ class StudentParticipationUploadController extends Controller
             array_keys($rows),
         );
 
-        return redirect()->route('admin.students.upload.create', [
+        return redirect()->route($this->uploadRouteName($request, 'create'), [
             'academic_year' => $validated['academic_year'],
             'semester' => $validated['semester'],
         ])->with('studentPreview', [
@@ -125,9 +198,8 @@ class StudentParticipationUploadController extends Controller
             'rows.*.additional_data' => ['present', 'array'],
         ]);
 
-        $application = ActivityApplication::query()
+        $application = $this->approvedApplicationsFor($request)
             ->whereKey($validated['activity_application_id'])
-            ->where('status', 'approved')
             ->where('academic_year', $validated['academic_year'])
             ->where('semester', $validated['semester'])
             ->first();
@@ -160,7 +232,7 @@ class StudentParticipationUploadController extends Controller
             'activity_application_id' => $application->id,
             'academic_year' => $validated['academic_year'],
             'semester' => $validated['semester'],
-            'student_id' => $row['student_id'] ?? null,
+            'student_id' => strtoupper(trim((string) ($row['student_id'] ?? ''))),
             'student_name' => $row['student_name'] ?? null,
             'gender' => $row['gender'] ?? null,
             'ic_number' => $row['ic_number'] ?? null,
@@ -214,7 +286,7 @@ class StudentParticipationUploadController extends Controller
         $updatedCount = count($existingIds);
         $createdCount = count($records) - $updatedCount;
 
-        return redirect()->route('admin.students.upload.create', [
+        return redirect()->route($this->uploadRouteName($request, 'create'), [
             'academic_year' => $validated['academic_year'],
             'semester' => $validated['semester'],
         ])->with(
@@ -230,6 +302,13 @@ class StudentParticipationUploadController extends Controller
 
     public function update(Request $request, ActivityParticipation $participation): RedirectResponse
     {
+        if ($request->user()->role === 'staff') {
+            abort_unless(
+                $participation->activityApplication()->where('felo_id', $request->user()->id)->exists(),
+                404,
+            );
+        }
+
         $validated = $request->validate([
             'student_id' => [
                 'required',
@@ -262,10 +341,27 @@ class StudentParticipationUploadController extends Controller
 
         $participation->update($validated);
 
-        return redirect()->route('admin.students.upload.create', [
+        return redirect()->route($this->uploadRouteName($request, 'create'), [
             'academic_year' => $participation->academic_year,
             'semester' => $participation->semester,
         ])->with('success', 'Student participation details updated.');
+    }
+
+    private function approvedApplicationsFor(Request $request): Builder
+    {
+        return ActivityApplication::query()
+            ->where('status', 'approved')
+            ->when(
+                $request->user()->role === 'staff',
+                fn (Builder $query) => $query->where('felo_id', $request->user()->id),
+            );
+    }
+
+    private function uploadRouteName(Request $request, string $action): string
+    {
+        $rolePrefix = $request->user()->role === 'staff' ? 'staff' : 'admin';
+
+        return "{$rolePrefix}.students.upload.{$action}";
     }
 
     public function rules(): HttpResponse

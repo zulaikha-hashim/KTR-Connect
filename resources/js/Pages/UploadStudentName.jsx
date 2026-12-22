@@ -53,6 +53,8 @@ export default function UploadStudentName({
   activitySearch: activitySearchFromServer = '',
   studentPreview: studentPreviewFromServer = null,
   successMessage = null,
+  uploadPath = '/admin/students/upload',
+  participationPath = '/admin/students',
 }) {
   const sessions = useMemo(() => {
     const availableSessions = new Map();
@@ -83,6 +85,7 @@ export default function UploadStudentName({
   });
   const saveForm = useForm({});
   const editForm = useForm(emptyStudent);
+  const registeredStudentForm = useForm({ student_id: '' });
   const sessionApplications = approvedApplications.filter((application) => (
     `${application.academic_year}|${application.semester}` === selectedSession
   ));
@@ -122,7 +125,7 @@ export default function UploadStudentName({
     if (searchTerm) parameters.activity_search = searchTerm;
 
     const timeout = window.setTimeout(() => {
-      router.get('/admin/students/upload', parameters, {
+      router.get(uploadPath, parameters, {
         preserveState: true,
         preserveScroll: true,
         replace: true,
@@ -132,7 +135,7 @@ export default function UploadStudentName({
     }, 300);
 
     return () => window.clearTimeout(timeout);
-  }, [activitySearchFromServer, dataActivitySearch, selectedSession, selectedSessionFromServer]);
+  }, [activitySearchFromServer, dataActivitySearch, selectedSession, selectedSessionFromServer, uploadPath]);
 
   useEffect(() => {
     if (studentPreview && shouldScrollToPreview.current) {
@@ -159,7 +162,7 @@ export default function UploadStudentName({
         semester: nextSession.semester,
       };
 
-      router.get('/admin/students/upload', parameters, {
+      router.get(uploadPath, parameters, {
         preserveState: true,
         preserveScroll: true,
         replace: true,
@@ -167,7 +170,7 @@ export default function UploadStudentName({
         onFinish: () => setIsLoadingParticipations(false),
       });
     } else {
-      router.get('/admin/students/upload', {}, {
+      router.get(uploadPath, {}, {
         preserveState: true,
         preserveScroll: true,
         replace: true,
@@ -177,7 +180,7 @@ export default function UploadStudentName({
 
   const submit = (event) => {
     event.preventDefault();
-    form.post('/admin/students/upload/preview', {
+    form.post(`${uploadPath}/preview`, {
       forceFormData: true,
       preserveScroll: true,
       onSuccess: (page) => {
@@ -186,6 +189,23 @@ export default function UploadStudentName({
         setStudentPreview(page.props.studentPreview || null);
         setPreviewPage(1);
       },
+    });
+  };
+
+  const addRegisteredStudent = (event) => {
+    event.preventDefault();
+    registeredStudentForm.clearErrors();
+    registeredStudentForm.transform((data) => ({
+      ...data,
+      academic_year: form.data.academic_year,
+      semester: form.data.semester,
+      activity_application_id: form.data.activity_application_id,
+      merit_allocation: form.data.merit_allocation,
+      role: form.data.role,
+    }));
+    registeredStudentForm.post(`${uploadPath}/registered`, {
+      preserveScroll: true,
+      onSuccess: () => registeredStudentForm.setData('student_id', ''),
     });
   };
 
@@ -200,7 +220,7 @@ export default function UploadStudentName({
       role: studentPreview.role,
       rows: studentPreview.rows.map(({ id, role, ...row }) => row),
     }));
-    saveForm.post('/admin/students/upload', {
+    saveForm.post(uploadPath, {
       preserveScroll: true,
       onSuccess: () => {
         setStudentPreview(null);
@@ -261,7 +281,7 @@ export default function UploadStudentName({
       return;
     }
 
-    editForm.patch(`/admin/students/${editingStudent.id}`, {
+    editForm.patch(`${participationPath}/${editingStudent.id}`, {
       preserveScroll: true,
       onSuccess: () => setEditingStudent(null),
     });
@@ -286,7 +306,7 @@ export default function UploadStudentName({
             </div>
             <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Upload Student Participation</h1>
             <p className="mt-1 font-body-md text-body-md text-secondary">
-              Import a student CSV for an approved activity and assign merit points to every student.
+              Add students to an approved activity by CSV upload or registered account.
             </p>
           </div>
         </section>
@@ -377,7 +397,7 @@ export default function UploadStudentName({
                       className="h-11 w-full rounded-lg bg-surface-container-low px-3.5 font-body-md text-body-md text-on-surface focus:bg-surface-container focus:outline-none disabled:opacity-60"
                       required
                     />
-                    <p className="font-body-sm text-body-sm text-secondary">This value will be saved for each student in the CSV.</p>
+                    <p className="font-body-sm text-body-sm text-secondary">This value will be saved for each student you add to the activity.</p>
                     <FieldError message={form.errors.merit_allocation} />
                   </div>
 
@@ -396,7 +416,7 @@ export default function UploadStudentName({
                       <option value="">Select a role</option>
                       {studentRoles.map((role) => <option key={role} value={role}>{role}</option>)}
                     </select>
-                    <p className="font-body-sm text-body-sm text-secondary">This role will be assigned to every student in the CSV.</p>
+                    <p className="font-body-sm text-body-sm text-secondary">This role will be assigned to each student you add to the activity.</p>
                     <FieldError message={form.errors.role} />
                   </div>
                 </div>
@@ -436,6 +456,48 @@ export default function UploadStudentName({
                   >
                     <span className="material-symbols-outlined text-[20px]">upload_file</span>
                     {form.processing ? 'Preparing preview...' : 'Preview Student Data'}
+                  </button>
+                </div>
+              </form>
+
+              <form onSubmit={addRegisteredStudent} className="space-y-space-md border-t border-surface-container p-space-lg">
+                <div>
+                  <h3 className="font-headline-sm text-headline-sm font-bold text-on-surface">Add a Registered Student</h3>
+                  <p className="font-body-sm text-body-sm text-secondary">
+                    Add one active student account to the selected approved activity using their matric number.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-space-sm sm:flex-row sm:items-end">
+                  <div className="flex-1 space-y-space-xs">
+                    <label className="block font-label-md text-label-md font-semibold text-on-surface" htmlFor="registered-student-id">
+                      Student matric number
+                    </label>
+                    <input
+                      id="registered-student-id"
+                      type="text"
+                      maxLength="64"
+                      value={registeredStudentForm.data.student_id}
+                      onChange={(event) => registeredStudentForm.setData('student_id', event.target.value)}
+                      disabled={registeredStudentForm.processing}
+                      className="h-11 w-full rounded-lg bg-surface-container-low px-3.5 font-body-md text-body-md text-on-surface focus:outline-none disabled:opacity-60"
+                      required
+                    />
+                    <FieldError message={registeredStudentForm.errors.student_id} />
+                    <FieldError message={registeredStudentForm.errors.activity_application_id} />
+                    <FieldError message={registeredStudentForm.errors.merit_allocation || registeredStudentForm.errors.role || registeredStudentForm.errors.academic_year || registeredStudentForm.errors.semester} />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={
+                      registeredStudentForm.processing
+                      || !selectedSession
+                      || !form.data.activity_application_id
+                      || !form.data.merit_allocation
+                      || !form.data.role
+                    }
+                    className="flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-5 font-label-md text-label-md font-semibold text-on-primary shadow-sm hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {registeredStudentForm.processing ? 'Adding student...' : 'Add Student to Activity'}
                   </button>
                 </div>
               </form>
@@ -490,7 +552,7 @@ export default function UploadStudentName({
               </div>
 
               <a
-                href="/admin/students/upload/rules"
+                href={`${uploadPath}/rules`}
                 className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 font-label-md text-label-md font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-container"
               >
                 <span className="material-symbols-outlined text-[18px]">download</span>

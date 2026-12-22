@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Models\AcademicSession;
 use App\Models\ActivityApplication;
+use App\Models\ActivityParticipation;
+use App\Models\Student;
 use App\Models\StudentParticipation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -149,7 +151,10 @@ class AuthenticatedSessionTest extends TestCase
 
     public function test_student_dashboard_is_only_available_to_student_accounts(): void
     {
-        $student = User::factory()->create(['role' => 'student']);
+        $student = User::factory()->create([
+            'role' => 'student',
+            'account_status' => 'active',
+        ]);
         $staff = User::factory()->create(['role' => 'staff']);
 
         $this->actingAs($student)
@@ -160,6 +165,55 @@ class AuthenticatedSessionTest extends TestCase
         $this->actingAs($staff)
             ->get(route('student.dashboard'))
             ->assertForbidden();
+    }
+
+    public function test_student_dashboard_shows_activities_matching_their_matric_number(): void
+    {
+        Student::query()->create([
+            'student_id' => 'A23CS0001',
+            'name' => 'Student Example',
+        ]);
+        $student = User::factory()->create([
+            'role' => 'student',
+            'student_id' => 'A23CS0001',
+            'account_status' => 'active',
+        ]);
+        $matchedActivity = ActivityApplication::create([
+            'activity_name' => 'Matched Activity',
+            'status' => 'approved',
+        ]);
+        $otherActivity = ActivityApplication::create([
+            'activity_name' => 'Other Student Activity',
+            'status' => 'approved',
+        ]);
+        ActivityParticipation::create([
+            'activity_application_id' => $matchedActivity->id,
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'student_id' => 'a23cs0001',
+            'student_name' => 'Student Example',
+            'role' => 'Participant',
+            'merit_allocation' => 12,
+        ]);
+        ActivityParticipation::create([
+            'activity_application_id' => $otherActivity->id,
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'student_id' => 'A23CS0002',
+            'student_name' => 'Another Student',
+            'role' => 'Participant',
+            'merit_allocation' => 10,
+        ]);
+
+        $this->actingAs($student)
+            ->get(route('student.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Student/Dashboard')
+                ->has('activities', 1)
+                ->where('activities.0.activity_name', 'Matched Activity')
+                ->where('activities.0.participation_role', 'Participant')
+                ->where('activities.0.merit_allocation', 12));
     }
 
     public function test_logout_invalidates_the_authenticated_session(): void

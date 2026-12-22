@@ -26,7 +26,7 @@ function MetricCard({ label, value, icon, detail }) {
           <p className="mt-3 font-display-lg text-display-lg text-on-surface">{value}</p>
           <p className="mt-1 font-body-sm text-body-sm text-secondary">{detail}</p>
         </div>
-        <span className="material-symbols-outlined rounded-xl bg-primary-container p-3 text-primary" aria-hidden="true">
+        <span className="material-symbols-outlined rounded-xl bg-primary-container p-3 text-on-primary" aria-hidden="true">
           {icon}
         </span>
       </div>

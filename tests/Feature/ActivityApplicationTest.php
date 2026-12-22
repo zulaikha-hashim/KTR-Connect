@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
+use App\Models\ResidentialRecord;
+use App\Models\Student;
 use App\Models\User;
 use App\Mail\ActivityApplicationDecision;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -29,18 +32,26 @@ class ActivityApplicationTest extends TestCase
 
     public function test_staff_page_loads_applications_from_the_database(): void
     {
+        $staff = User::factory()->create(['role' => 'staff']);
         ActivityApplication::create([
-            'felo_id' => $this->admin->id,
+            'felo_id' => $staff->id,
             'activity_name' => 'Database Activity',
             'status' => 'pending',
         ]);
 
-        $this->get('/')
+        $this->actingAs($staff)
+            ->get('/')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('ActivityApplication')
                 ->has('applications', 1)
                 ->where('applications.0.activity_name', 'Database Activity'));
+    }
+
+    public function test_admin_visiting_root_is_redirected_to_the_admin_dashboard(): void
+    {
+        $this->get('/')
+            ->assertRedirect(route('admin.dashboard'));
     }
 
     public function test_authenticated_felo_only_sees_their_activity_applications(): void
@@ -208,13 +219,76 @@ class ActivityApplicationTest extends TestCase
 
     public function test_admin_dashboard_renders_analytics_separately_from_the_review_queue(): void
     {
+        User::factory()->create([
+            'role' => 'staff',
+            'name' => 'Dashboard Staff',
+            'email' => 'dashboard.staff@example.test',
+        ]);
+        Student::query()->create([
+            'student_id' => 'KTR-DASH-001',
+            'name' => 'Dashboard Student',
+        ]);
+        User::factory()->create([
+            'role' => 'student',
+            'student_id' => 'KTR-DASH-001',
+            'account_status' => 'active',
+        ]);
+        ResidentialRecord::query()->create([
+            'student_id' => 'KTR-DASH-001',
+            'academic_session' => '2026/2027',
+            'semester' => 1,
+            'residential_status' => 'resident',
+            'confirmed_at' => now(),
+        ]);
+        DB::table('sync_logs')->insert([
+            'source' => 'admin_residential_record_entry',
+            'started_at' => now(),
+            'completed_at' => now(),
+            'result_counts' => json_encode(['received' => 1, 'created' => 1, 'updated' => 0]),
+            'status' => 'completed',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('activity_logs')->insert([
+            'user_id' => $this->admin->id,
+            'action_type' => 'residential_record_received',
+            'description' => 'Received resident residential record for KTR-DASH-001.',
+            'logged_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $this->get(route('admin.dashboard'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Admin/Dashboard')
             ->where('metrics.totalApplications', 0)
+            ->where('metrics.totalStudentAccounts', 1)
+            ->where('metrics.totalStaffAccounts', 1)
+            ->where('metrics.activeStudentAccounts', 1)
+            ->has('staffAccounts', 1)
+            ->where('staffAccounts.0.name', 'Dashboard Staff')
+            ->where('metrics.residentialRecords', 1)
+            ->where('metrics.newResidents', 1)
             ->where('statusCounts.pending', 0)
-            ->where('studentReach.ktr.registrations', 0));
+            ->where('studentReach.ktr.registrations', 0)
+            ->where('recentActivity.0.action', 'Received resident residential record for KTR-DASH-001.')
+            ->where('residentialSyncLog.0.result_counts.received', 1));
+    }
+
+    public function test_admin_dashboard_counts_staff_accounts_by_status(): void
+    {
+        User::factory()->create(['role' => 'staff', 'account_status' => 'active']);
+        User::factory()->create(['role' => 'staff', 'account_status' => 'inactive']);
+        User::factory()->create(['role' => 'staff', 'account_status' => 'deactivated']);
+
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('metrics.totalStaffAccounts', 3)
+                ->where('metrics.activeStaffAccounts', 1)
+                ->where('metrics.inactiveStaffAccounts', 1)
+                ->where('metrics.deactivatedStaffAccounts', 1));
     }
 
     public function test_valid_application_is_saved_and_submitted_for_approval(): void
