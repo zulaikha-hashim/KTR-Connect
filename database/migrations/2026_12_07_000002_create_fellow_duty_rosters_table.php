@@ -11,8 +11,9 @@ return new class extends Migration
         Schema::create('fellow_duty_rosters', function (Blueprint $table) {
             $table->id();
             $table->foreignId('fellow_id')
+                ->nullable()
                 ->constrained('pic_directory')
-                ->restrictOnDelete();
+                ->nullOnDelete();
             $table->string('semester_label', 100);
             $table->unsignedTinyInteger('academic_week');
             $table->date('week_start_date');

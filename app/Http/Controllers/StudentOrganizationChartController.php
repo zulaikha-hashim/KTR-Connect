@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\ActivityApplication;
 use App\Models\PicDirectory;
 use App\Support\StudentDutyRosterData;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -29,7 +28,7 @@ class StudentOrganizationChartController extends Controller
                     'google_sheet_url',
                 ]),
             'orgMembers' => $this->organizationMembers(),
-            'currentDuty' => $rosterData->currentAssignment(Carbon::today()),
+            'currentDuty' => $rosterData->currentAssignment(),
             'studentName' => $request->user()->name,
         ]);
     }

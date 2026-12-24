@@ -3,6 +3,8 @@
 use App\Http\Controllers\ActivityApplicationController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\ChatbotInfoController;
+use App\Http\Controllers\Admin\FellowDutyManagementController;
+use App\Http\Controllers\StudentDutyRosterController;
 use App\Http\Controllers\Admin\StudentParticipationUploadController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
@@ -15,7 +17,6 @@ use App\Http\Controllers\Student\Hostel\MyRoomController;
 
 use App\Http\Controllers\PicDirectoryController;
 use App\Http\Controllers\StudentOrganizationChartController;
-use App\Http\Controllers\StudentDutyRosterController;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
 use App\Models\BusSchedule;
@@ -399,6 +400,15 @@ Route::delete(
     '/admin/pic-directory/{picDirectory}',
     [PicDirectoryController::class, 'destroy']
 )->name('admin.pic-directory.destroy');
+
+Route::get('/admin/fellow-duty', [FellowDutyManagementController::class, 'index'])
+    ->name('admin.fellow-duty.index');
+Route::post('/admin/fellow-duty', [FellowDutyManagementController::class, 'store'])
+    ->name('admin.fellow-duty.store');
+Route::put('/admin/fellow-duty/{fellowDutyRoster}', [FellowDutyManagementController::class, 'update'])
+    ->name('admin.fellow-duty.update');
+Route::delete('/admin/fellow-duty/{fellowDutyRoster}', [FellowDutyManagementController::class, 'destroy'])
+    ->name('admin.fellow-duty.destroy');
 
 // =====================================================
 // CHATBOT MANAGEMENT
