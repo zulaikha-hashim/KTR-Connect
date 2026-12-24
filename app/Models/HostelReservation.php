@@ -17,6 +17,9 @@ class HostelReservation extends Model
         'hold_expires_at',
         'confirmed_at',
         'released_at',
+        'moved_to_reservation_id',
+        'placement_changed_by',
+        'placement_change_reason',
     ];
 
     protected function casts(): array
@@ -43,6 +46,16 @@ class HostelReservation extends Model
             HostelBed::class,
             'hostel_bed_id'
         );
+    }
+
+    public function movedToReservation(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'moved_to_reservation_id');
+    }
+
+    public function placementActor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'placement_changed_by');
     }
 
     public function academicSession(): BelongsTo

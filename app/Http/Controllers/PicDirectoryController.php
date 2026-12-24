@@ -82,6 +82,42 @@ class PicDirectoryController extends Controller
         ]);
     }
 
+    // Display PIC directory on the student Support page
+    public function studentIndex(Request $request)
+    {
+        $sessions = AcademicSession::orderByDesc('name')->get();
+
+        $currentSession = $sessions->firstWhere('is_current', true);
+
+        $selectedSession = $request->query(
+            'session',
+            $currentSession?->id ?? 'all'
+        );
+
+        $query = PicDirectory::with('academicSessions')
+            ->orderBy('name');
+
+        if ($selectedSession !== 'all') {
+            $query->whereHas('academicSessions', function ($q) use ($selectedSession) {
+                $q->where('academic_sessions.id', $selectedSession);
+            });
+        }
+
+        $personnel = $query->get();
+
+        return Inertia::render('Student/Support', [
+            'personnel' => $personnel->map(
+                fn ($person) => $this->formatPerson($person)
+            )->values()->all(),
+
+            'sessions' => $this->formatSessions($sessions),
+
+            'selectedSession' => (string) $selectedSession,
+
+            'studentName' => $request->user()?->name ?? 'Student',
+        ]);
+    }
+
     // Add a new PIC and assign academic sessions
     public function store(Request $request)
     {

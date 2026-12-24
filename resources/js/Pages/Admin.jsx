@@ -22,7 +22,12 @@ const adminNavigation = [
         label: 'Merit & Room Eligibility',
         icon: 'verified',
         path: 'student-merit-and-room-eligibility',
-        href: '#',
+        href: '/student/merit',
+      },
+      {
+        label: 'View Merit',
+        icon: 'verified',
+        href: '/student/merit',
       },
       {
         label: 'Activity Directory & Details',
@@ -91,7 +96,7 @@ const adminNavigation = [
       {
         label: 'Roles Management',
         icon: 'badge',
-        href: '#',
+        href: '/admin/master-data/roles',
       },
       {
         label: 'Status Management',
@@ -166,6 +171,20 @@ export default function Admin({
   const applications = useMemo(
     () => submittedApplications.map(toReviewApplication),
     [submittedApplications],
+  );
+  const navigationSections = useMemo(
+    () => adminNavigation.map((section) => ({
+      ...section,
+      items: section.items.map((item) => ({
+        ...item,
+        active: item.path === 'update-chatbot-information'
+          ? showChatbot
+          : item.path === 'activity-reviews-and-approvals'
+            ? !showChatbot
+            : item.active,
+      })),
+    })),
+    [showChatbot],
   );
   const [selectedId, setSelectedId] = useState(null);
   const [activeFilter, setActiveFilter] = useState('pending');
@@ -337,6 +356,7 @@ export default function Admin({
 
   return (
     <AppLayout
+      navigationSections={navigationSections}
       profile={adminProfile}
       sessionLabel="Academic Session: Sem 1, 2026/2027"
     >

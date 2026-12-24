@@ -91,6 +91,15 @@ export default function Chatbot({
     return () => window.clearTimeout(timeoutId);
   }, [toastMessage]);
 
+  const resetVersionFilters = () => {
+    setActiveFilter('all');
+    setActiveEntryId('all');
+    setSearch('');
+    setDateRange(null);
+    setPendingRangeStart(null);
+    setIsDatePopoverOpen(false);
+  };
+
   useEffect(() => {
     if (!isDatePopoverOpen) {
       return undefined;
@@ -121,7 +130,7 @@ export default function Chatbot({
         setIsNewEntry(false);
         setIsRestoringVersion(false);
         setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
-        setActiveEntryId('all');
+        resetVersionFilters();
         setView('list');
         setToastMessage(page.props.successMessage ?? 'Draft saved');
       },
@@ -247,7 +256,7 @@ export default function Chatbot({
           setEditorChatbotId(null);
           setIsNewEntry(false);
           setIsRestoringVersion(false);
-          setActiveEntryId('all');
+          resetVersionFilters();
           setView('list');
           setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
           setToastMessage(page.props.successMessage ?? 'Chatbot deployed successfully.');
@@ -279,7 +288,7 @@ export default function Chatbot({
         setEditorVersion(null);
         setEditorChatbotId(null);
         setIsRestoringVersion(false);
-        setActiveEntryId('all');
+        resetVersionFilters();
         setView('list');
         setLastSavedAt(page.props.chatbot?.updated_at ?? new Date().toISOString());
         setToastMessage(page.props.successMessage ?? 'Chatbot deployed successfully.');
@@ -383,6 +392,7 @@ export default function Chatbot({
     setDeployingVersionId(version.id);
     router.post(`/chatbot-info/${version.chatbot_info_id}/versions/${version.id}/deploy`, {}, {
       preserveScroll: true,
+      onSuccess: () => resetVersionFilters(),
       onFinish: () => setDeployingVersionId(null),
     });
   };

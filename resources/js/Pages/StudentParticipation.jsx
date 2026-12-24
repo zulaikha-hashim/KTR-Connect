@@ -13,18 +13,21 @@ const files = {
     { label: 'Excel Template', href: '/templates/committee_template.xlsx' },
   ],
 };
+const detailFields = [['gender', 'Gender'], ['ic_number', 'IC Number'], ['phone_number', 'Phone'], ['faculty', 'Faculty'], ['student_email', 'Student Email']];
 const blankRecord = { matric_number: '', student_name: '', activity_name: '', activity_date: '', position: 'AJK' };
 const inputClass = 'mt-1 w-full rounded-lg border border-surface-container bg-surface-container-low p-3 text-on-surface';
 function Icon({ children }) { return <span className="material-symbols-outlined">{children}</span>; }
 
-function UploadBox({ kind, title, explanation, sessionId }) {
+function UploadBox({ kind, title, explanation, sessionId, activityId, awarded = false }) {
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [localError, setLocalError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const canUpload = Boolean(sessionId && activityId);
 
   const changeFile = (event) => {
+    if (!canUpload || uploading) return;
     const next = event.target.files?.[0] ?? null;
     setLocalError('');
     if (next && !/\.(csv|xls|xlsx)$/i.test(next.name)) {
@@ -44,17 +47,18 @@ function UploadBox({ kind, title, explanation, sessionId }) {
 
   const submit = (event) => {
     event.preventDefault();
-    if (!file || !sessionId || uploading) return;
+    if (!canUpload || !file || uploading) return;
     const payload = new FormData();
     payload.append('academic_session_id', String(sessionId));
+    payload.append('activity_application_id', String(activityId));
     payload.append('file', file);
     setUploading(true);
     setLocalError('');
-    router.post(`/staff/participation-records/import/${kind}`, payload, {
+    router.post(`/staff/participation-records/${awarded ? 'awarded' : 'import'}/${kind}`, payload, {
       forceFormData: true,
       preserveScroll: true,
       onProgress: (e) => setProgress(e.percentage ?? 0),
-      onError: (errors) => setLocalError(errors.file || errors.academic_session_id || 'The upload could not be completed.'),
+      onError: (errors) => setLocalError(errors.file || errors.activity_application_id || errors.academic_session_id || 'The upload could not be completed.'),
       onSuccess: () => { setFile(null); if (inputRef.current) inputRef.current.value = ''; },
       onFinish: () => setUploading(false),
     });
@@ -68,23 +72,23 @@ function UploadBox({ kind, title, explanation, sessionId }) {
       </div>
       <p className="mt-2 text-sm text-on-surface-variant">{explanation}</p>
       <div className="mt-4 flex flex-wrap gap-2">
-        {files[kind].map((template) => (
+        {!awarded && files[kind].map((template) => (
           <a key={template.href} href={template.href} download className="rounded-lg border border-primary px-3 py-2 text-sm font-semibold text-primary hover:opacity-80">
             <Icon>download</Icon> {template.label}
           </a>
         ))}
       </div>
       <form onSubmit={submit} className="mt-5">
-        <label htmlFor={`upload-${kind}`} className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-surface-container-low p-8 text-center">
-          <Icon>file_upload</Icon>
+        <label htmlFor={`upload-${awarded ? "awarded" : "registration"}-${kind}`} className={`flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-surface-container-low p-8 text-center ${canUpload && !uploading ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}>
+          <Icon>{canUpload ? "file_upload" : "lock"}</Icon>
           <span className="font-semibold text-on-surface">Choose CSV / Excel file</span>
-          <span className="text-xs text-secondary">CSV, XLS or XLSX · Maximum 10 MB</span>
+          <span className="text-xs text-secondary">{canUpload ? "CSV, XLS or XLSX · Maximum 10 MB" : "Select an academic session and approved activity first."}</span>
         </label>
-        <input id={`upload-${kind}`} ref={inputRef} type="file" accept=".csv,.xls,.xlsx" onChange={changeFile} className="sr-only" />
+        <input id={`upload-${awarded ? "awarded" : "registration"}-${kind}`} ref={inputRef} type="file" accept=".csv,.xls,.xlsx" onChange={changeFile} disabled={!canUpload || uploading} className="sr-only" />
         {file && <p className="mt-3 break-all text-sm text-on-surface">Selected: {file.name}</p>}
         {localError && <p role="alert" className="mt-3 text-sm text-red-600">{localError}</p>}
         {uploading && <p className="mt-2 text-sm text-secondary">Uploading: {progress}%</p>}
-        <button disabled={!file || !sessionId || uploading} type="submit" className="mt-5 w-full rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-50">
+        <button disabled={!canUpload || !file || uploading} type="submit" className="mt-5 w-full rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-50">
           {uploading ? 'Importing...' : `Import ${title}`}
         </button>
       </form>
@@ -92,7 +96,28 @@ function UploadBox({ kind, title, explanation, sessionId }) {
   );
 }
 
-function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, batches = [] }) {
+function facultyLabel(value) {
+  if (!value) return '—';
+  const raw = String(value).trim();
+  const acronym = raw.match(/\(([A-Z][A-Z0-9]{1,9})\)\s*$/i);
+  if (acronym) return acronym[1].toUpperCase();
+  const key = raw.toLowerCase();
+  const map = {
+    'faculty of computing': 'FC', 'fakulti komputeran': 'FC',
+    'faculty of electrical engineering': 'FKE', 'fakulti kejuruteraan elektrik': 'FKE',
+    'faculty of mechanical engineering': 'FKM', 'fakulti kejuruteraan mekanikal': 'FKM',
+    'faculty of civil engineering': 'FKA', 'fakulti kejuruteraan awam': 'FKA',
+    'faculty of science': 'FS', 'fakulti sains': 'FS',
+    'faculty of chemical and energy engineering': 'FKT', 'fakulti kejuruteraan kimia dan tenaga': 'FKT',
+    'faculty of built environment and surveying': 'FABU', 'fakulti alam bina dan ukur': 'FABU',
+    'faculty of management': 'FM', 'fakulti pengurusan': 'FM',
+    'faculty of social sciences and humanities': 'FSSH', 'fakulti sains sosial dan kemanusiaan': 'FSSH',
+    'malaysia-japan international institute of technology': 'MJIIT',
+  };
+  return map[key] || value;
+}
+
+function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, batches = [], section, onView, onMeritEdit, onMeritDelete }) {
   const records = pagination?.data || [];
   const [search, setSearch] = useState(filters.search || '');
 
@@ -106,13 +131,13 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
   return (
     <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
       <h2 className="font-headline-sm font-bold text-on-surface">
-        {kind === 'participation' ? 'Participation Records' : 'Committee Positions'} ({pagination?.total ?? 0} matching)
+        {section === 'students' ? 'Student List' : 'Assigned Merit'} ({pagination?.total ?? 0} matching)
       </h2>
       <form onSubmit={applySearch} className="mt-4 flex flex-wrap items-end gap-3">
         <div className="min-w-[220px] flex-1">
           <label htmlFor={`search-${kind}`} className="block text-sm font-semibold">Search any column</label>
           <input id={`search-${kind}`} type="search" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Matric, name, activity, date..." className={inputClass} />
+            placeholder="Matric, name, faculty, activity..." className={inputClass} />
         </div>
         <button type="submit" className="rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary">Search</button>
         <button type="button" className="rounded-lg bg-surface-container-low px-4 py-3 font-semibold text-primary"
@@ -139,7 +164,6 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
         <select id={`filter-batch-${kind}`} value={filters.batch || 'all'} className={inputClass}
           onChange={(e) => onFilter(kind, { ...filters, batch: e.target.value })}>
           <option value="all">All uploaded files</option>
-          <option value="legacy">Legacy records (uploaded before file tracking)</option>
           {batches.filter((b) => b.type === kind).map((b) =>
             <option key={b.id} value={String(b.id)}>{b.original_filename} — {b.activity_name} ({b.activity_date}) #{b.id}</option>)}
         </select>
@@ -147,18 +171,29 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
       <div className="mt-4 overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="bg-surface-container-low text-on-surface"><tr>
-            {['Matric Number', 'Student Name', 'Activity Name', ...(kind === 'committee' ? ['Position'] : []), 'Activity Date', 'Source File', 'Actions'].map((header) => <th key={header} className="p-3">{header}</th>)}
+            {(section === 'students' ? ['Name', 'Matric Num.', 'Gender', 'IC Num.', 'Phone', 'Faculty', 'Role', 'Actions'] : ['Name', 'Matric Num.', 'Merit Type', 'Assigned Points', 'Awarded Points', 'Total Points', 'Actions']).map((header) => <th key={header} className="p-3">{header}</th>)}
           </tr></thead>
           <tbody>{records.map((record) => <tr key={record.id} className="border-b border-surface-container">
-            <td className="p-3">{record.matric_number}</td>
-            <td className="p-3">{record.student_name}</td>
-            <td className="p-3">{record.activity_name}</td>
-            {kind === 'committee' && <td className="p-3">{record.position}</td>}
-            <td className="p-3">{String(record.activity_date).slice(0, 10)}</td>
-            <td className="p-3 text-xs text-secondary">{record.import_batch?.original_filename || 'Legacy record'}</td>
+            <td className="p-3">{record.student_name}<div className="text-xs text-secondary">{record.activity_name} · {String(record.activity_date).slice(0, 10)}</div></td>
+            <td className="p-3 whitespace-nowrap">{record.matric_number}</td>
+            {section === 'students' ? <>
+            <td className="p-3">{record.gender || '—'}</td>
+            <td className="p-3 whitespace-nowrap">{record.ic_number || '—'}</td>
+            <td className="p-3 whitespace-nowrap">{record.phone_number || '—'}</td>
+            <td className="p-3">{facultyLabel(record.faculty)}</td>
+            <td className="p-3">{kind === 'committee' ? record.position : 'Participant'}</td>
+            </> : <>
+            <td className="p-3"><div className="text-blue-700">Biru: {Number(record.assigned_points ?? 0) + Number(record.awarded_merit_biru ?? 0)}</div><div className="text-red-700">Merah: {record.awarded_merit_merah ?? 0}</div></td><td className="p-3">{record.assigned_points ?? 0}</td><td className="p-3">{record.awarded_points ?? '—'}</td><td className="p-3">{Number(record.assigned_points ?? 0) + Number(record.awarded_points ?? 0)}</td>
+            </>}
             <td className="p-3"><div className="flex flex-wrap gap-2">
+              {section === 'students' ? <>
               <button type="button" onClick={() => onEdit(kind, record)} className="rounded-lg bg-surface-container-low px-3 py-2 font-semibold text-primary">Edit</button>
               <button type="button" onClick={() => onDelete(kind, record)} className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700">Delete</button>
+              </> : <>
+                <button type="button" onClick={() => onMeritEdit(kind, record)} className="rounded-lg bg-surface-container-low px-3 py-2 text-primary">Edit</button>
+                <button type="button" disabled={record.awarded_points == null} onClick={() => onMeritDelete(kind, record)} className="rounded-lg bg-red-50 px-3 py-2 text-red-700 disabled:opacity-50">Delete</button>
+                <button type="button" onClick={() => onView(record, kind)} className="rounded-lg bg-surface-container-low px-3 py-2 font-semibold text-primary">View More</button>
+              </>}
             </div></td>
           </tr>)}</tbody>
         </table>
@@ -175,20 +210,88 @@ function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, b
   );
 }
 
+function OriginalFilePreview({ batch, onClose }) {
+  const [sheet, setSheet] = useState(0);
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const base = `/staff/participation-records/uploads/${batch.id}`;
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setError('');
+    fetch(`${base}/preview?sheet=${sheet}&page=${page}`, { signal: controller.signal, headers: { Accept: 'application/json' }, cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to preview this file. Try downloading it or sign in again.');
+        return response.json();
+      })
+      .then((result) => { if (!controller.signal.aborted) setData(result); })
+      .catch((err) => { if (!controller.signal.aborted) setError(err.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [base, sheet, page]);
+  useEffect(() => {
+    const handler = (event) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+  const letter = (n) => { let out = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + (n - 1) % 26) + out; return out; };
+  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+    <section role="dialog" aria-modal="true" aria-labelledby="original-preview-title" className="flex max-h-[90vh] w-full max-w-7xl flex-col rounded-xl bg-surface-container-lowest p-6 shadow-xl">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1"><h2 id="original-preview-title" className="break-all font-headline-sm font-bold">{batch.original_filename}</h2>
+          <p className="mt-1 text-sm text-secondary">{batch.activity_name} · {batch.activity_date} · Original spreadsheet (read only)</p></div>
+        <button autoFocus type="button" onClick={onClose} className="rounded-lg bg-surface-container-low px-4 py-2">Close</button>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <label className="text-sm font-semibold">Worksheet <select className="ml-2 rounded-lg border border-surface-container p-2" value={sheet} disabled={loading || !data} onChange={(e) => { setSheet(Number(e.target.value)); setPage(1); }}>
+          {(data?.sheets || []).map((name, i) => <option key={i} value={i}>{name}</option>)}
+        </select></label>
+        <a href={`${base}/download`} className="rounded-lg bg-primary px-4 py-2 font-semibold text-on-primary">Download Original File</a>
+      </div>
+      <p className="mt-3 text-xs text-secondary">Cell values only; formulas are shown without evaluation. Download for full formatting and all columns.</p>
+      {loading ? <p role="status" className="p-6">Loading spreadsheet…</p> : error ? <p role="alert" className="p-6 text-red-700">{error}</p> : data && <>
+        <div className="mt-4 min-h-0 flex-1 overflow-auto rounded-lg border border-surface-container">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="sticky top-0 bg-surface-container-low"><tr><th className="p-3">Row</th>{Array.from({length: data.columns}, (_, i) => <th key={i} className="p-3">{letter(i)}</th>)}</tr></thead>
+            <tbody>{data.rows.map(row => <tr key={row.number} className={row.number === 1 ? 'bg-surface-container-low font-semibold' : 'border-b border-surface-container'}><th className="p-3 text-secondary">{row.number}</th>{row.values.map((value, i) => <td key={i} className="min-w-28 max-w-xs whitespace-pre-wrap break-words p-3">{value}</td>)}</tr>)}</tbody>
+          </table>
+          {!data.rows.length && <p className="p-6">Empty worksheet.</p>}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span>{data.total_rows} rows · {data.total_columns} columns{data.total_columns > data.columns ? ` (first ${data.columns} shown)` : ''}</span>
+          <div className="flex items-center gap-3"><button type="button" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)} className="rounded border px-3 py-2 disabled:opacity-40">Previous</button><span>Page {data.page} / {data.last_page}</span><button type="button" disabled={data.page >= data.last_page} onClick={() => setPage(data.page + 1)} className="rounded border px-3 py-2 disabled:opacity-40">Next</button></div>
+        </div>
+      </>}
+    </section>
+  </div>;
+}
+
 const defaultFilter = { search: '', sort: 'activity_date', direction: 'desc', batch: 'all' };
 
-export default function StudentParticipation({ sessions = [], selectedSession = null, participations, committees, filters = {}, importReport = null, notice = null, batches = [] }) {
+export default function StudentParticipation({ sessions = [], selectedSession = null, participations, committees, filters = {}, importReport = null, notice = null, batches = [], approvedApplications = [] }) {
+  const [activityId, setActivityId] = useState('');
+  const chosenActivity = approvedApplications.find((a) => String(a.id) === String(activityId));
+  useEffect(() => { setActivityId(''); }, [selectedSession]);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(blankRecord);
   const [editError, setEditError] = useState({});
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState('participation');
+  const [section, setSection] = useState('students');
+  const [viewing, setViewing] = useState(null);
+  const [meritEdit, setMeritEdit] = useState(null);
+  const [meritError, setMeritError] = useState('');
+  const [meritBusy, setMeritBusy] = useState(false);
+  const openMeritEdit = (kind, record) => { setMeritError(''); setMeritEdit({kind, record, awarded_merit_biru: record.awarded_merit_biru ?? 0, awarded_merit_merah: record.awarded_merit_merah ?? 0, awarded_points: record.awarded_points ?? ''}); };
+  const removeMerit = (kind, record) => { if (window.confirm('Remove awarded points only? Student registration will remain.')) router.delete(`/staff/participation-records/awarded/${kind}/${record.id}`, {preserveScroll:true, onError: e => window.alert(Object.values(e).join(' '))}); };
   const [deleting, setDeleting] = useState(null);
   const [bulkDelete, setBulkDelete] = useState(null);
   const [confirmText, setConfirmText] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deletingNow, setDeletingNow] = useState(false);
   const [deletingBatch, setDeletingBatch] = useState(null);
+  const [previewBatch, setPreviewBatch] = useState(null);
   const [batchConfirmation, setBatchConfirmation] = useState('');
   const selected = sessions.find((s) => Number(s.id) === Number(selectedSession));
 
@@ -217,9 +320,9 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
   };
 
   const openEdit = (kind, record) => {
-    setEditing({ kind, id: record.id });
+    setEditing({ kind, id: record.id, linked: Boolean(record.activity_application_id) });
     setForm({ matric_number: record.matric_number, student_name: record.student_name, activity_name: record.activity_name,
-      activity_date: String(record.activity_date).slice(0, 10), position: record.position || 'AJK' });
+      activity_date: String(record.activity_date).slice(0, 10), position: record.position || 'AJK', ...Object.fromEntries(detailFields.map(([key]) => [key, record[key] ?? ''])) });
     setEditError({});
   };
   const saveEdit = (event) => {
@@ -275,16 +378,33 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
   return <AppLayout profile={profile} sessionLabel={`Academic Session: ${selected?.name || 'Select session'}`}>
     <div className="mx-auto w-full max-w-[1500px] pb-space-xl">
       <header className="border-b border-surface-container py-space-lg">
-        <p className="text-sm font-semibold uppercase tracking-wider text-primary">Felo & Staff Operations</p>
-        <h1 className="mt-2 font-headline-lg font-bold text-on-surface">Record Participation (CSV/Excel)</h1>
-        <p className="mt-2 text-on-surface-variant">Import, search, sort, edit and delete participation or committee records.</p>
+        <span className="font-label-sm text-label-sm font-semibold uppercase tracking-wider text-primary">
+                Felo / Staff &middot; Participation Records
+              </span>
+        <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Record Participation (CSV/Excel)</h1>
+        <p className="mt-1 font-body-md text-body-md text-secondary">Import, search, sort, edit and delete participation or committee records.</p>
       </header>
       <div className="mt-6 max-w-sm">
         <label htmlFor="participation-session" className="block font-semibold text-on-surface">Academic Session</label>
         <select id="participation-session" className={inputClass} value={selectedSession || ''}
-          onChange={(e) => router.get('/staff/participation-records', { session: e.target.value }, { preserveScroll: true })}>
+          onChange={(e) => { setActivityId(''); router.get('/staff/participation-records', { session: e.target.value }, { preserveScroll: true }); }}>
+          <option value="">Choose an academic session</option>
           {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.is_current ? ' (Current)' : ''}</option>)}
         </select>
+      </div>
+      <div className="mt-4 max-w-xl">
+        <label htmlFor="approved-activity" className="block font-semibold text-on-surface">Select Approved Activity *</label>
+        <select id="approved-activity" disabled={!selectedSession} className={inputClass} value={chosenActivity ? activityId : ''}
+          onChange={(e) => setActivityId(e.target.value)}>
+          <option value="">Choose an approved activity</option>
+          {approvedApplications.map((a) => <option key={a.id} value={String(a.id)}>
+            {a.activity_name} — {a.activity_date} · Semester {a.semester}
+          </option>)}
+        </select>
+        <p className="mt-2 text-sm text-secondary">{chosenActivity
+          ? `Activity date (${chosenActivity.activity_date}) and name are filled automatically. You can upload Google Forms responses directly.`
+          : !selectedSession ? 'Select an academic session first.' : approvedApplications.length ? 'Select an activity before importing either record type.'
+          : 'No approved activities match this academic session.'}</p>
       </div>
       {notice && <div role="status" className="mt-5 rounded-lg bg-green-100 p-4 text-green-800">{notice}</div>}
       {importReport && <section role="status" className="mt-6 rounded-xl bg-surface-container-lowest p-5 shadow-sm">
@@ -293,6 +413,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           {[['Rows processed', importReport.processed], ['Imported', importReport.imported], ['Duplicates skipped', importReport.duplicates], ['Invalid', importReport.invalid]].map(([label, number]) =>
             <div key={label} className="rounded-lg bg-surface-container-low p-3"><div className="text-2xl font-bold">{number}</div><div className="text-sm text-secondary">{label}</div></div>)}
         </div>
+        {importReport.linked > 0 && <p className="mt-3 text-sm text-secondary">Existing records linked to selected activity: {importReport.linked}</p>}
         {importReport.errors?.length > 0 && <div className="mt-4">
           <h3 className="font-semibold">Rows needing correction</h3>
           <ul className="mt-2 max-h-64 list-disc overflow-y-auto pl-6 text-sm text-red-700">
@@ -301,15 +422,10 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           <p className="mt-2 text-xs text-secondary">Showing up to 100 row errors. Fix those rows and upload again; previously imported rows will be skipped as duplicates.</p>
         </div>}
       </section>}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <UploadBox key={`participation-${selectedSession}`} kind="participation" title="Participation Records" explanation="Upload students who participated in activities." sessionId={selectedSession} />
-        <UploadBox key={`committee-${selectedSession}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} />
-      </div>
       <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
         <h2 className="font-headline-sm font-bold text-on-surface">Uploaded Activity Files ({batches.length})</h2>
         <p className="mt-2 text-sm text-on-surface-variant">
-          Each upload is tracked separately. Delete File Records removes only student rows first imported from that file.
-          Files uploaded before this feature was installed are shown as Legacy records and have no original file history.
+          View or download archived originals. Delete File Records removes only rows first imported from that file and its stored original. Older uploads may have no original. Re-upload to archive a copy without duplicating students.
         </p>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -323,10 +439,13 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
                 <td className="p-3">{b.activity_date}</td>
                 <td className="p-3">{b.remaining_count}</td>
                 <td className="p-3">{b.created_at}</td>
-                <td className="p-3"><button type="button" className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700"
-                  onClick={() => { setDeletingBatch(b); setBatchConfirmation(''); setDeleteError(''); }}>
-                  Delete File Records
-                </button></td>
+                <td className="p-3"><div className="flex flex-wrap gap-2">
+                  {b.has_original ? <>
+                    <button type="button" onClick={() => setPreviewBatch(b)} className="rounded-lg bg-surface-container-low px-3 py-2 font-semibold text-primary">View File</button>
+                    <a href={`/staff/participation-records/uploads/${b.id}/download`} className="rounded-lg border border-primary px-3 py-2 font-semibold text-primary">Download</a>
+                  </> : <span className="text-xs text-secondary">Original unavailable</span>}
+                  <button type="button" className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700" onClick={() => { setDeletingBatch(b); setBatchConfirmation(''); setDeleteError(''); }}>Delete File Records</button>
+                </div></td>
               </tr>)}
             </tbody>
           </table>
@@ -338,23 +457,53 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
           <button type="button" onClick={() => setTab('participation')} className={`rounded-lg px-4 py-2 font-semibold ${tab === 'participation' ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-primary'}`}>Participation</button>
           <button type="button" onClick={() => setTab('committee')} className={`rounded-lg px-4 py-2 font-semibold ${tab === 'committee' ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-primary'}`}>Committee Positions</button>
         </div>
-        <button type="button" className="rounded-lg border border-red-300 px-4 py-2 font-semibold text-red-700"
-          onClick={() => { setConfirmText(''); setDeleteError(''); setBulkDelete({ kind: tab, scope: 'session' }); }}>
+        {section === 'students' && <button type="button" className="rounded-lg border border-red-300 px-4 py-2 font-semibold text-red-700"
+          disabled={!selectedSession} onClick={() => { setConfirmText(''); setDeleteError(''); setBulkDelete({ kind: tab, scope: 'session' }); }}>
           Delete All {tab === 'participation' ? 'Participation' : 'Committee'} Records...
-        </button>
+        </button>}
       </div>
+      <div className="mt-4 flex gap-2 border-b border-surface-container">
+        {[['students', 'Student List'], ['merit', 'Assigned Merit']].map(([key, label]) => <button key={key} type="button" onClick={() => setSection(key)} className={`px-4 py-3 font-semibold ${section === key ? 'border-b-2 border-primary text-primary' : 'text-secondary'}`}>{label}</button>)}
+      </div>
+      {section === 'students' && <div className="mt-4">
+        <UploadBox
+          key={`registration-${tab}-${selectedSession}-${chosenActivity?.id ?? 'none'}`}
+          kind={tab}
+          title={tab === 'participation' ? 'Participation Records' : 'Committee Positions'}
+          explanation={tab === 'participation' ? 'Upload students who participated in activities.' : 'Upload student committees: AJK, HOD, or MT only.'}
+          sessionId={selectedSession}
+          activityId={chosenActivity?.id}
+        />
+      </div>}
+      {section === 'merit' && <p className="mt-4 text-sm text-secondary">Attendance allocation is not connected yet. Assigned and total points remain pending.</p>}
+      {section === 'merit' && <div className="mt-4"><UploadBox key={`awarded-${tab}-${selectedSession}-${activityId}`} awarded kind={tab} title="Awarded Merit" explanation="After the activity ends, upload Name, Matric Num., Merit Biru, Merit Merah and Awarded Points. Re-upload replaces points for matching students." sessionId={selectedSession} activityId={chosenActivity?.id} /></div>}
       {tab === 'participation'
-        ? <RecordsTable kind="participation" pagination={participations} onEdit={openEdit} onDelete={(kind, record) => { setDeleteError(''); setDeleting({ kind, record }); }} filters={getFilter('participation')} onFilter={changeFilter} batches={batches} />
-        : <RecordsTable kind="committee" pagination={committees} onEdit={openEdit} onDelete={(kind, record) => { setDeleteError(''); setDeleting({ kind, record }); }} filters={getFilter('committee')} onFilter={changeFilter} batches={batches} />}
+        ? <RecordsTable onMeritEdit={openMeritEdit} onMeritDelete={removeMerit} section={section} onView={(record, kind) => setViewing({record, kind})} kind="participation" pagination={participations} onEdit={openEdit} onDelete={(kind, record) => { setDeleteError(''); setDeleting({ kind, record }); }} filters={getFilter('participation')} onFilter={changeFilter} batches={batches} />
+        : <RecordsTable onMeritEdit={openMeritEdit} onMeritDelete={removeMerit} section={section} onView={(record, kind) => setViewing({record, kind})} kind="committee" pagination={committees} onEdit={openEdit} onDelete={(kind, record) => { setDeleteError(''); setDeleting({ kind, record }); }} filters={getFilter('committee')} onFilter={changeFilter} batches={batches} />}
     </div>
 
+    {meritEdit && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"><form className="max-h-[90vh] overflow-y-auto w-full max-w-lg rounded-xl bg-surface-container-lowest p-6" onSubmit={e => { e.preventDefault(); if (meritBusy) return; setMeritBusy(true); router.patch(`/staff/participation-records/awarded/${meritEdit.kind}/${meritEdit.record.id}`, {awarded_merit_biru:meritEdit.awarded_merit_biru, awarded_merit_merah:meritEdit.awarded_merit_merah, awarded_points:meritEdit.awarded_points}, {preserveScroll:true,onSuccess:()=>setMeritEdit(null),onError:errors=>setMeritError(Object.values(errors).join(' ')),onFinish:()=>setMeritBusy(false)}); }}><h2 className="font-bold">Edit Awarded Merit</h2><p>{meritEdit.record.student_name} · {meritEdit.record.matric_number}</p><label className="mt-4 block">Merit Biru<input required type="number" min="0" max="999999" step="1" className={inputClass} value={meritEdit.awarded_merit_biru} onChange={e=>setMeritEdit(v=>({...v,awarded_merit_biru:e.target.value}))}/></label><label className="mt-4 block">Merit Merah<input required type="number" min="0" max="999999" step="1" className={inputClass} value={meritEdit.awarded_merit_merah} onChange={e=>setMeritEdit(v=>({...v,awarded_merit_merah:e.target.value}))}/></label><label className="mt-4 block">Awarded Points<input required type="number" min="0" max="999999" step="1" className={inputClass} value={meritEdit.awarded_points} onChange={e=>setMeritEdit(v=>({...v,awarded_points:e.target.value}))}/></label>{meritError && <p className="text-red-600">{meritError}</p>}<div className="mt-4 flex justify-end gap-3"><button type="button" disabled={meritBusy} onClick={()=>setMeritEdit(null)}>Cancel</button><button disabled={meritBusy} className="rounded-lg bg-primary px-4 py-2 text-on-primary">Save Changes</button></div></form></div>}
+    {viewing && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+      <div role="dialog" aria-modal="true" aria-label="Student details" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-surface-container-lowest p-6 shadow-xl">
+        <h2 className="font-headline-sm font-bold">Student Details</h2>
+        <dl className="mt-4 space-y-3">{[['student_name', 'Name'], ['matric_number', 'Matric Num.'], ...detailFields, ['activity_name', 'Activity'], ['activity_date', 'Activity Date']].map(([key, label]) => <div key={key}><dt className="text-sm text-secondary">{label}</dt><dd className="break-words">{key === 'faculty' ? facultyLabel(viewing.record[key]) : viewing.record[key] || '—'}</dd></div>)}<div><dt className="text-sm text-secondary">Role</dt><dd>{viewing.kind === 'committee' ? viewing.record.position : 'Participant'}</dd></div></dl>
+        <button type="button" onClick={() => setViewing(null)} className="mt-5 rounded-lg bg-primary px-4 py-2 text-on-primary">Close</button>
+      </div>
+    </div>}
+    {previewBatch && <OriginalFilePreview key={previewBatch.id} batch={previewBatch} onClose={() => setPreviewBatch(null)} />}
+
     {editing && <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/50 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="edit-record-title" className="my-auto w-full max-w-lg rounded-xl bg-surface-container-lowest p-6 shadow-xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="edit-record-title" className="my-auto max-h-[90vh] overflow-y-auto w-full max-w-lg rounded-xl bg-surface-container-lowest p-6 shadow-xl">
         <h2 id="edit-record-title" className="font-headline-sm font-bold text-on-surface">Edit {editing.kind === 'committee' ? 'Committee Position' : 'Participation'} Record</h2>
         <form onSubmit={saveEdit} className="mt-4 space-y-3">
           {[['matric_number', 'Matric Number', 'text'], ['student_name', 'Student Name', 'text'], ['activity_name', 'Activity Name', 'text'], ['activity_date', 'Activity Date', 'date']].map(([key, label, type]) => <div key={key}>
             <label className="block font-semibold" htmlFor={`edit-${key}`}>{label}</label>
-            <input id={`edit-${key}`} type={type} required className={inputClass} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+            <input id={`edit-${key}`} type={type} required readOnly={editing.linked && ['activity_name', 'activity_date'].includes(key)} className={inputClass} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+            {editError[key] && <p className="mt-1 text-sm text-red-600">{editError[key]}</p>}
+          </div>)}
+          {detailFields.map(([key, label]) => <div key={key}>
+            <label className="block font-semibold" htmlFor={`edit-${key}`}>{label}</label>
+            <input id={`edit-${key}`} type={key === 'student_email' ? 'email' : 'text'} className={inputClass} value={form[key] ?? ''} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
             {editError[key] && <p className="mt-1 text-sm text-red-600">{editError[key]}</p>}
           </div>)}
           {editing.kind === 'committee' && <div>
@@ -391,7 +540,7 @@ export default function StudentParticipation({ sessions = [], selectedSession = 
         <h2 id="delete-upload-title" className="font-headline-sm font-bold text-red-700">Delete records from this uploaded file?</h2>
         <p className="mt-3 break-all font-semibold">{deletingBatch.original_filename}</p>
         <p className="mt-1 text-on-surface-variant">{deletingBatch.activity_name} · {deletingBatch.activity_date} · {deletingBatch.remaining_count} record(s)</p>
-        <p className="mt-3 text-sm text-red-700">This removes only records imported from this specific file, not other activities or uploads. It cannot be undone.</p>
+        <p className="mt-3 text-sm text-red-700">This removes the stored original (if available) and only records first imported from this specific file, not other uploads. It cannot be undone.</p>
         <label htmlFor="delete-file-confirmation" className="mt-4 block font-semibold">Type DELETE to confirm</label>
         <input id="delete-file-confirmation" className={inputClass} value={batchConfirmation}
           onChange={(e) => setBatchConfirmation(e.target.value)} autoComplete="off" />
