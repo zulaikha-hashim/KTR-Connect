@@ -25,6 +25,26 @@ export default function AdminSupport() {
                 },
             ],
         },
+        {
+        title: 'MASTER DATA MANAGEMENT',
+        items: [
+            {
+                label: 'Roles Management',
+                icon: 'badge',
+                href: '#',
+            },
+            {
+                label: 'Status Management',
+                icon: 'toggle_on',
+                href: '#',
+            },
+            {
+                label: 'Merit Management',
+                icon: 'military_tech',
+                href: '/admin/master-data/merit',
+            },
+        ],
+    },
     ];
 
     const adminProfile = {
@@ -34,7 +54,6 @@ export default function AdminSupport() {
 
     return (
         <AppLayout
-            navigationSections={adminNavigation}
             profile={adminProfile}
             sessionLabel="Academic Session: Sem 1, 2026/2027"
         >

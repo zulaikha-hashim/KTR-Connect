@@ -21,6 +21,20 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## KTR Connect login
+
+Open `/login` and select the role assigned to your account. There are no default accounts or public sign-up. After configuring the database, run migrations and provision accounts from the project directory:
+
+```sh
+php artisan migrate
+php artisan app:users:create "KTR Administrator" admin@example.com admin
+php artisan app:users:create "KTR Staff" staff@example.com staff
+php artisan app:users:create "KTR Student" student@example.com student
+```
+
+Each command prompts for a password and confirmation without displaying the entered text. Use a unique email address for each account. Existing accounts are migrated as Staff/Felo; the role selected at login must match the account's assigned role.
+After a Staff/Felo signs in, they land on `/staff/dashboard`; Admin users land on `/admin/dashboard`. Admin application reviews remain available at `/admin`.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.

@@ -1,0 +1,1713 @@
+=== GIT STATUS ===
+On branch main
+Your branch is behind 'origin/main' by 1 commit, and can be fast-forwarded.
+  (use "git pull" to update your local branch)
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   app/Http/Controllers/PicDirectoryController.php
+	modified:   resources/js/Components/AppSidebar.jsx
+	modified:   routes/web.php
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	KTR-file-preview-code.txt
+	resources/js/Pages/Student/Support.jsx
+
+no changes added to commit (use "git add" and/or "git commit -a")
+
+==============================
+FILE: app/Http/Controllers/StudentParticipationController.php
+==============================
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AcademicSession;
+use App\Models\ActivityApplication;
+use Illuminate\Validation\ValidationException;
+use App\Models\ParticipationImportBatch;
+use App\Models\StudentCommitteePosition;
+use App\Models\StudentParticipation;
+use App\Support\ParticipationText;
+use DateTimeImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+use PhpOffice\PhpSpreadsheet\Cell\Cell;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date as SpreadsheetDate;
+use Throwable;
+
+class StudentParticipationController extends Controller
+{
+    private const COLUMNS = [
+        'participation' => ['matric_number', 'student_name', 'activity_name', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college', 'student_email'],
+        'committee' => ['matric_number', 'student_name', 'activity_name', 'position', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college', 'student_email'],
+    ];
+
+    private function modelFor(string $type): string
+    {
+        abort_unless(isset(self::COLUMNS[$type]), 404);
+        return $type === 'participation' ? StudentParticipation::class : StudentCommitteePosition::class;
+    }
+
+    // Academic sessions use a name; applications use academic_year and semester.
+    private function approvedActivities(?AcademicSession $session)
+    {
+        $query = ActivityApplication::query()->where('status', 'approved')
+            ->whereNotNull('start_at')->whereNotNull('academic_year')->whereIn('semester', [1, 2]);
+        if (!$session || !preg_match('/\b(\d{4})\s*[\/\-]\s*(\d{4})\b/', $session->name, $year)) {
+            return $query->whereRaw('1 = 0');
+        }
+        $query->where('academic_year', $year[1].'/'.$year[2]);
+        if (preg_match('/\b(?:semester|sem)\s*[:\-]?\s*([12])\b/i', $session->name, $semester)) {
+            $query->where('semester', (int) $semester[1]);
+        }
+        return $query;
+    }
+
+    public function index(Request $request): Response
+    {
+        $sessions = AcademicSession::orderByDesc('name')->get();
+        $sessionId = (int) $request->query('session', 0);
+        if (!$sessions->contains('id', $sessionId)) $sessionId = 0;
+
+        $batches = ParticipationImportBatch::query()
+            ->where('academic_session_id', $sessionId)
+            ->withCount(['participations', 'committees'])
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn ($b) => [
+                'id' => $b->id,
+                'type' => $b->type,
+                'original_filename' => $b->original_filename,
+                'activity_name' => $b->activity_name,
+                'activity_date' => $b->activity_date?->format('Y-m-d'),
+                'imported_count' => $b->imported_count,
+                'remaining_count' => $b->type === 'committee' ? $b->committees_count : $b->participations_count,
+                'created_at' => $b->created_at?->format('d M Y, h:i A'),
+            ]);
+
+        $results = [];
+        $filters = [];
+        foreach (self::COLUMNS as $type => $_) {
+            $search = trim((string) $request->query("{$type}_search", ''));
+            $sort = (string) $request->query("{$type}_sort", 'activity_date');
+            $direction = (string) $request->query("{$type}_direction", 'desc');
+            $batch = (string) $request->query("{$type}_batch", 'all');
+            if (!in_array($sort, ['activity_name', 'activity_date'], true)) $sort = 'activity_date';
+            if (!in_array($direction, ['asc', 'desc'], true)) $direction = 'desc';
+            if ($batch !== 'all' && $batch !== 'legacy' && !ctype_digit($batch)) $batch = 'all';
+
+            $filters[$type] = compact('search', 'sort', 'direction', 'batch');
+            $query = $this->modelFor($type)::query()
+                ->with('importBatch:id,original_filename')
+                ->where('academic_session_id', $sessionId);
+
+            if ($batch === 'legacy') {
+                $query->whereNull('import_batch_id');
+            } elseif ($batch !== 'all') {
+                $query->whereHas('importBatch', fn ($q) => $q->where('id', (int) $batch)
+                    ->where('type', $type)->where('academic_session_id', $sessionId));
+            }
+            if ($search !== '') {
+                $pattern = '%' . addcslashes($search, '%_\\') . '%';
+                $query->where(function ($q) use ($pattern, $type) {
+                    $q->where('matric_number', 'like', $pattern)
+                        ->orWhere('student_name', 'like', $pattern)
+                        ->orWhere('activity_name', 'like', $pattern)
+                        ->orWhere('activity_date', 'like', $pattern);
+                    foreach (array_keys($this->studentDetailRules()) as $field) {
+                        if (Schema::hasColumn((new ($this->modelFor($type)))->getTable(), $field)) $q->orWhere($field, 'like', $pattern);
+                    }
+                    if ($type === 'committee') $q->orWhere('position', 'like', $pattern);
+                });
+            }
+            $page = $type === 'participation' ? 'participation_page' : 'committee_page';
+            $results[$type] = $query->orderBy($sort, $direction)->orderBy('id', $direction)
+                ->paginate(30, ['*'], $page)->withQueryString();
+            $records = $results[$type]->getCollection();
+            $merits = DB::table('activity_participations')
+                ->whereIn('activity_application_id', $records->pluck('activity_application_id')->filter()->unique()->values())
+                ->whereIn(DB::raw('UPPER(TRIM(student_id))'), $records->pluck('matric_number')->map(fn ($id) => strtoupper(trim($id)))->unique()->values())
+                ->get(['activity_application_id', 'student_id', 'merit_allocation'])
+                ->groupBy(fn ($row) => $row->activity_application_id.'|'.strtoupper(trim($row->student_id)));
+            $records->each(function ($record) use ($merits) {
+                $matches = $merits->get($record->activity_application_id.'|'.strtoupper(trim($record->matric_number)));
+                $record->setAttribute('merit_allocation', $matches?->count() === 1 ? $matches->first()->merit_allocation : null);
+            });
+        }
+        return Inertia::render('StudentParticipation', [
+            'sessions' => $sessions->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'is_current' => $s->is_current])->all(),
+            'selectedSession' => $sessionId ?: null,
+            'approvedApplications' => $this->approvedActivities($sessions->firstWhere('id', $sessionId))
+                ->orderByDesc('start_at')->get(['id', 'activity_name', 'academic_year', 'semester', 'start_at'])
+                ->map(fn ($a) => [
+                    'id' => $a->id, 'activity_name' => $a->activity_name,
+                    'academic_year' => $a->academic_year, 'semester' => $a->semester,
+                    'activity_date' => $a->start_at->format('Y-m-d'),
+                ])->values()->all(),
+            'participations' => $results['participation'],
+            'committees' => $results['committee'],
+            'batches' => $batches->values()->all(),
+            'filters' => $filters,
+            'importReport' => session('importReport'),
+            'notice' => session('notice'),
+        ]);
+    }
+
+    public function import(Request $request, string $type): RedirectResponse
+    {
+        $model = $this->modelFor($type);
+        $validated = $request->validate([
+            'academic_session_id' => ['required', 'integer', Rule::exists('academic_sessions', 'id')],
+            'activity_application_id' => ['required', 'integer', Rule::exists('activity_applications', 'id')],
+            'file' => ['required', 'file', 'max:10240', 'mimes:csv,txt,xls,xlsx,ods'],
+        ]);
+        $application = $this->approvedActivities(AcademicSession::find($validated['academic_session_id']))
+            ->whereKey($validated['activity_application_id'])->first();
+        if (!$application) {
+            throw ValidationException::withMessages(['activity_application_id' => 'Select an approved activity for this academic session.']);
+        }
+        $table = (new $model)->getTable();
+        if (!Schema::hasColumns($table, ['activity_application_id', ...array_keys($this->studentDetailRules())])) {
+            return back()->withErrors(['file' => 'The participation database needs the activity-link and student-details migrations before importing.']);
+        }
+        $missingFillable = array_diff(['activity_application_id', ...array_keys($this->studentDetailRules())], (new $model)->getFillable());
+        if ($missingFillable) {
+            return back()->withErrors(['file' => 'The participation model must allow the new student-detail fields before importing.']);
+        }
+        $activityName = ParticipationText::normalize($application->activity_name, true);
+        $activityDate = $application->start_at->format('Y-m-d');
+        $file = $request->file('file');
+        $extension = strtolower($file->getClientOriginalExtension());
+        if (!in_array($extension, ['csv', 'xls', 'xlsx', 'ods'], true)) {
+            return back()->withErrors(['file' => 'Upload a CSV, XLS, XLSX or ODS file.']);
+        }
+        $spreadsheet = null;
+        try {
+            $reader = IOFactory::createReaderForFile($file->getRealPath());
+            $reader->setReadDataOnly(false); // Excel number/date format needed
+            $spreadsheet = $reader->load($file->getRealPath());
+            $sheet = $spreadsheet->getActiveSheet();
+            $columns = self::COLUMNS[$type];
+            $columnMap = [];
+            $lastCol = Coordinate::columnIndexFromString($sheet->getHighestDataColumn(1));
+            for ($col = 1; $col <= $lastCol; $col++) {
+                $header = $this->normalizeHeader((string) $sheet->getCell([$col, 1])->getValue());
+                if (!in_array($header, $columns, true)) continue;
+                if (isset($columnMap[$header])) {
+                    return back()->withErrors(['file' => "Multiple columns match {$header}. Remove the duplicate column."]);
+                }
+                $columnMap[$header] = $col;
+            }
+
+            // Only student information is compulsory in the spreadsheet.
+            $requiredColumns = ['matric_number', 'student_name'];
+
+            if ($type === 'committee') {
+                $requiredColumns[] = 'position';
+            }
+
+            $missingColumns = array_diff(
+            $requiredColumns,
+            array_keys($columnMap)
+            );
+
+            if (!empty($missingColumns)) {
+                return back()->withErrors([
+                    'file' => 'Missing required columns: '
+                        . implode(', ', $missingColumns)
+                        . '. The file must contain student names '
+                        . 'and matric numbers.'
+                ]);
+            }
+
+            $report = ['type' => $type, 'filename' => $file->getClientOriginalName(), 'imported' => 0,
+                'duplicates' => 0, 'invalid' => 0, 'errors' => [], 'processed' => 0];
+            $isCsv = $extension === 'csv';
+            $rows = [];
+            $activityKey = null;
+            $highest = $sheet->getHighestDataRow();
+
+            // Validate first; no database changes if file mixes different activities.
+            for ($r = 2; $r <= $highest; $r++) {
+                $values = [];
+                $cells = [];
+
+                // Read recognised columns using the header mapping.
+                foreach ($columnMap as $heading => $columnIndex) {
+                    $cell = $sheet->getCell([$columnIndex, $r]);
+
+                    $cells[$heading] = $cell;
+
+                    $values[$heading] = trim(
+                        (string) (in_array($heading, ['ic_number', 'phone_number', 'matric_number'], true) ? $cell->getFormattedValue() : ($cell->getValue() ?? ''))
+                    );
+                }
+
+                // Skip rows that contain no relevant student information.
+                if (!array_filter(
+                    $values,
+                    fn ($value) => $value !== ''
+                )) {
+                    continue;
+                }
+
+                // Validate activity information if the file provides it.
+                if (!empty($values['activity_name'])) {
+                    $uploadedActivityName = ParticipationText::normalize(
+                        $values['activity_name'],
+                        true
+                    );
+
+                    if ($uploadedActivityName !== $activityName) {
+                        return back()->withErrors([
+                            'file' => "Row {$r}: The activity name does "
+                                . "not match the selected activity."
+                        ]);
+                    }
+                }
+
+                if (!empty($values['activity_date'])) {
+                    $uploadedActivityDate = $this->normalizeDate(
+                        $cells['activity_date'],
+                        $isCsv
+                    );
+
+                    if ($uploadedActivityDate !== $activityDate) {
+                        return back()->withErrors([
+                            'file' => "Row {$r}: The activity date does "
+                                . "not match the selected activity."
+                        ]);
+                    }
+                }
+
+                // Automatically retrieve activity information from the
+                // approved activity selected by the staff member.
+                $values['activity_name'] = $activityName;
+                $values['activity_date'] = $activityDate;
+                $report['processed']++;
+                if ($report['processed'] > 5000) return back()->withErrors(['file' => 'Maximum 5,000 nonempty rows per file.']);
+
+                $values['matric_number'] = strtoupper(trim($values['matric_number']));
+                $values['student_name'] = ParticipationText::normalize($values['student_name']);
+                $values['activity_name'] = ParticipationText::normalize($values['activity_name'], true);
+                if ($type === 'committee') $values['position'] = strtoupper($values['position']);
+                $date = $activityDate;
+                $values['activity_date'] = $activityDate;
+                $values = array_replace($values, $this->studentDetails($values));
+                $rules = [
+                    'matric_number' => ['required', 'string', 'max:40', 'regex:/^[A-Z0-9\/-]+$/'],
+                    'student_name' => ['required', 'string', 'max:255'],
+                    'activity_name' => ['required', 'string', 'max:255'],
+                    'activity_date' => ['required', 'date_format:Y-m-d'],
+                    ...$this->studentDetailRules(),
+                ];
+                if ($type === 'committee') $rules['position'] = ['required', Rule::in(['AJK', 'HOD', 'MT'])];
+                $validator = Validator::make($values, $rules);
+                if ($validator->fails() || !$date) {
+                    $report['invalid']++;
+                    if (count($report['errors']) < 100) {
+                        $msgs = $validator->errors()->all();
+                        if (!$date && !$msgs) $msgs[] = 'Invalid activity date.';
+                        $report['errors'][] = ['row' => $r, 'message' => implode(' ', $msgs)];
+                    }
+                    continue;
+                }
+                if ($values['activity_name'] !== $activityName || $values['activity_date'] !== $activityDate) {
+                    return back()->withErrors(['file' => 'Row '.$r.' does not match the selected activity name and start date ('.$activityName.', '.$activityDate.'). No records were imported.']);
+                }
+                $key = $values['activity_name'] . '|' . $values['activity_date'];
+                if ($activityKey !== null && $key !== $activityKey) {
+                    return back()->withErrors(['file' => 'Each file must contain only one activity and one activity date. Check row '.$r.'. No records were imported.']);
+                }
+                $activityKey = $key;
+                $rows[] = ['row' => $r, 'values' => $values];
+            }
+            if (!$rows) {
+                return back()->withErrors(['file' => 'No valid rows found. Check the template or correct the invalid values.']);
+            }
+
+            // A file is a batch. Each successfully inserted row is associated with that batch.
+            // Duplicate rows already present in another batch are skipped and remain owned by their original batch.
+            DB::transaction(function () use ($validated, $file, $model, $type, $rows, &$report, $application) {
+                $first = $rows[0]['values'];
+                $batch = ParticipationImportBatch::create([
+                    'academic_session_id' => (int) $validated['academic_session_id'],
+                    'type' => $type,
+                    'original_filename' => $file->getClientOriginalName(),
+                    'activity_name' => $first['activity_name'],
+                    'activity_date' => $first['activity_date'],
+                ]);
+                foreach ($rows as $row) {
+                    $v = $row['values'];
+                    $unique = [
+                        'academic_session_id' => (int) $validated['academic_session_id'],
+                        'matric_number' => $v['matric_number'],
+                        'activity_name' => $v['activity_name'],
+                        'activity_date' => $v['activity_date'],
+                    ];
+                    $details = [
+                        'student_name' => $v['student_name'],
+                        'import_batch_id' => $batch->id,
+                        ...$this->studentDetails($v),
+                    ];
+                    if ($type === 'committee') $details['position'] = $v['position'];
+                    try {
+                        $record = $model::query()->createOrFirst($unique, [
+                            ...$details, 'activity_application_id' => $application->id,
+                        ]);
+                        if (!$record->wasRecentlyCreated && $record->activity_application_id === null) {
+                            // Staff explicitly selected this activity and uploaded the matching row again.
+                            // Keep the original record and its original file ownership.
+                            $record->update(['activity_application_id' => $application->id, ...array_filter($this->studentDetails($v), fn ($value) => $value !== null)]);
+                            $report['linked'] = ($report['linked'] ?? 0) + 1;
+                            continue;
+                        }
+                        if (!$record->wasRecentlyCreated && (int) $record->activity_application_id !== (int) $application->id) {
+                            $report['invalid']++;
+                            if (count($report['errors']) < 100) {
+                                $report['errors'][] = ['row' => $row['row'], 'message' => 'Another linked activity has the same matric number, activity name and date. Review that record before importing.'];
+                            }
+                            continue;
+                        }
+                        if (!$record->wasRecentlyCreated) {
+                            $record->update(array_filter($this->studentDetails($v), fn ($value) => $value !== null));
+                        }
+                        $report[$record->wasRecentlyCreated ? 'imported' : 'duplicates']++;
+                    } catch (Throwable $e) {
+                        $report['invalid']++;
+                        if (count($report['errors']) < 100) {
+                            $report['errors'][] = ['row' => $row['row'], 'message' => 'Could not save this row. Review its values.'];
+                        }
+                        report($e);
+                    }
+                }
+                if ($report['imported'] === 0) {
+                    // Don't display an empty file entry if every row was a duplicate.
+                    $batch->delete();
+                } else {
+                    $batch->update([
+                        'imported_count' => $report['imported'],
+                        'duplicate_count' => $report['duplicates'],
+                        'invalid_count' => $report['invalid'],
+                    ]);
+                    $report['batch_id'] = $batch->id;
+                }
+            });
+            return redirect()->route('staff.participation.index', ['session' => $validated['academic_session_id']])
+                ->with('importReport', $report);
+        } catch (Throwable $e) {
+            report($e);
+            return back()->withErrors(['file' => 'Could not read or import this file. Check the format and values.']);
+        } finally {
+            if ($spreadsheet) $spreadsheet->disconnectWorksheets();
+        }
+    }
+
+    public function update(Request $request, string $type, int $record): RedirectResponse
+    {
+        $model = $this->modelFor($type);
+        $item = $model::findOrFail($record);
+        $data = $request->validate([
+            'matric_number' => ['required', 'string', 'max:40', 'regex:/^[A-Za-z0-9\/-]+$/'],
+            'student_name' => ['required', 'string', 'max:255'],
+            'activity_name' => ['required', 'string', 'max:255'],
+            'activity_date' => ['required', 'date_format:Y-m-d'],
+            ...$this->studentDetailRules(),
+            ...($type === 'committee' ? ['position' => ['required', Rule::in(['AJK', 'HOD', 'MT'])]] : []),
+        ]);
+        foreach (array_keys($this->studentDetailRules()) as $field) {
+            if (array_key_exists($field, $data)) {
+                $value = trim((string) ($data[$field] ?? ''));
+                $data[$field] = $value === '' ? null : ($field === 'student_email' ? strtolower($value) : $value);
+            }
+        }
+        $data['matric_number'] = strtoupper(trim($data['matric_number']));
+        $data['student_name'] = ParticipationText::normalize($data['student_name']);
+        $data['activity_name'] = ParticipationText::normalize($data['activity_name'], true);
+        if ($item->activity_application_id && ($data['activity_name'] !== $item->activity_name
+            || $data['activity_date'] !== $item->activity_date->format('Y-m-d'))) {
+            return back()->withErrors(['activity_name' => 'The activity and date of a linked record cannot be changed. Import under the correct activity instead.']);
+        }
+        $existing = $model::query()->where('academic_session_id', $item->academic_session_id)
+            ->where('matric_number', $data['matric_number'])
+            ->where('activity_name', $data['activity_name'])
+            ->whereDate('activity_date', $data['activity_date'])
+            ->whereKeyNot($item->id)->exists();
+        if ($existing) return back()->withErrors(['matric_number' => 'This participation record already exists.']);
+        try {
+            $item->update($data);
+        } catch (UniqueConstraintViolationException $e) {
+            return back()->withErrors(['matric_number' => 'This would duplicate an existing record.']);
+        }
+        return back()->with('notice', 'Record updated successfully.');
+    }
+
+    public function destroy(string $type, int $record): RedirectResponse
+    {
+        $model = $this->modelFor($type);
+        $model::findOrFail($record)->delete();
+        return back()->with('notice', 'Record deleted successfully.');
+    }
+
+    public function destroyBatch(Request $request, int $batch): RedirectResponse
+    {
+        $validated = $request->validate(['confirmation' => ['required', 'in:DELETE']]);
+        $file = ParticipationImportBatch::findOrFail($batch);
+        $deleted = DB::transaction(function () use ($file) {
+            // Delete only records successfully imported by this specific file.
+            $model = $this->modelFor($file->type);
+            $count = $model::query()->where('import_batch_id', $file->id)->delete();
+            $file->delete();
+            return $count;
+        });
+        return back()->with('notice', "Deleted {$deleted} records imported by the selected file.");
+    }
+
+    public function destroyAll(Request $request, string $type): RedirectResponse
+    {
+        $this->modelFor($type);
+        $validated = $request->validate([
+            'scope' => ['required', Rule::in(['session', 'all'])],
+            'academic_session_id' => ['required_if:scope,session', 'nullable', 'integer', Rule::exists('academic_sessions', 'id')],
+            'confirmation' => ['required', 'in:DELETE'],
+        ]);
+        $query = $this->modelFor($type)::query();
+        if ($validated['scope'] === 'session') $query->where('academic_session_id', $validated['academic_session_id']);
+        $count = DB::transaction(function () use ($query, $type, $validated) {
+            $deleted = $query->delete();
+            $batchQuery = ParticipationImportBatch::where('type', $type);
+            if ($validated['scope'] === 'session') {
+                $batchQuery->where('academic_session_id', $validated['academic_session_id']);
+            }
+            $batchQuery->delete();
+            return $deleted;
+        });
+        return back()->with('notice', "Deleted {$count} {$type} records.");
+    }
+
+    private function studentDetailRules(): array
+    {
+        return [
+            'gender' => ['nullable', 'string', 'max:32'],
+            'ic_number' => ['nullable', 'string', 'max:32'],
+            'phone_number' => ['nullable', 'string', 'max:32'],
+            'faculty' => ['nullable', 'string', 'max:255'],
+            'current_college' => ['nullable', 'string', 'max:255'],
+            'student_email' => ['nullable', 'email', 'max:255'],
+        ];
+    }
+
+    private function studentDetails(array $values): array
+    {
+        $details = [];
+        foreach (array_keys($this->studentDetailRules()) as $field) {
+            $value = trim((string) ($values[$field] ?? ''));
+            $details[$field] = $value === '' ? null : ($field === 'student_email' ? strtolower($value) : $value);
+        }
+        return $details;
+    }
+
+    private function normalizeHeader(string $header): string
+    {
+        $header = preg_replace('/^\xEF\xBB\xBF/', '', $header);
+        $header = strtolower(trim($header));
+
+        // Remove additional instructions in brackets.
+        $header = preg_replace('/\([^)]*\)/', '', $header);
+
+        // Standardise spaces, underscores and punctuation.
+        $header = preg_replace('/[^a-z0-9]+/', '_', $header);
+        $header = trim($header, '_');
+
+        return match ($header) {
+            'matric_number',
+            'matric_no',
+            'matric',
+            'no_matrix',
+            'no_matric',
+            'no_matrik',
+            'matriculation_number',
+            'student_id',
+            'student_number' => 'matric_number',
+
+            'student_name',
+            'full_name',
+            'name',
+            'nama',
+            'nama_penuh',
+            'nama_pelajar' => 'student_name',
+
+            'gender', 'sex', 'jantina' => 'gender',
+            'ic_number', 'ic_no', 'ic', 'identity_card', 'identity_card_number', 'national_id', 'no_kp', 'no_ic' => 'ic_number',
+            'phone_number', 'phone', 'mobile', 'mobile_number', 'contact_number', 'telephone_number', 'no_telefon' => 'phone_number',
+            'faculty', 'faculty_name', 'fakulti' => 'faculty',
+            'current_college', 'college', 'residential_college', 'current_residence', 'current_stayed_college', 'kolej_kediaman' => 'current_college',
+            'email', 'e_mail', 'student_email', 'email_address', 'institutional_email' => 'student_email',
+
+            'activity_name',
+            'program_name',
+            'programme_name',
+            'event_name' => 'activity_name',
+
+            'activity_date',
+            'program_date',
+            'programme_date',
+            'event_date' => 'activity_date',
+
+            'position',
+            'committee_position',
+            'committee_role',
+            'jawatan' => 'position',
+
+            default => $header,
+        };
+    }
+
+    private function normalizeDate(Cell $cell, bool $isCsv): ?string
+    {
+        $value = $cell->getValue();
+        if (!$isCsv && is_numeric($value) && SpreadsheetDate::isDateTime($cell)) {
+            return SpreadsheetDate::excelToDateTimeObject((float) $value)->format('Y-m-d');
+        }
+        $text = trim((string) $value);
+        foreach ($isCsv ? ['Y-m-d'] : ['Y-m-d', 'd-M-Y', 'j F Y', 'j M Y'] as $format) {
+            $date = DateTimeImmutable::createFromFormat('!' . $format, $text);
+            if ($date && $date->format($format) === $text) return $date->format('Y-m-d');
+        }
+        return null;
+    }
+}
+
+==============================
+FILE: app/Models/ParticipationImportBatch.php
+==============================
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class ParticipationImportBatch extends Model
+{
+    protected $fillable = [
+        'academic_session_id', 'type', 'original_filename',
+        'activity_name', 'activity_date', 'imported_count', 'duplicate_count', 'invalid_count',
+    ];
+
+    protected $casts = ['activity_date' => 'date:Y-m-d'];
+
+    public function academicSession(): BelongsTo
+    {
+        return $this->belongsTo(AcademicSession::class);
+    }
+
+    public function participations(): HasMany
+    {
+        return $this->hasMany(StudentParticipation::class, 'import_batch_id');
+    }
+
+    public function committees(): HasMany
+    {
+        return $this->hasMany(StudentCommitteePosition::class, 'import_batch_id');
+    }
+}
+
+==============================
+FILE: resources/js/Pages/StudentParticipation.jsx
+==============================
+import { useEffect, useRef, useState } from 'react';
+import { router } from '@inertiajs/react';
+import AppLayout from '../Components/AppLayout';
+
+const profile = { name: 'KTR Staff', description: 'Participation Records' };
+const files = {
+  participation: [
+    { label: 'CSV Template', href: '/templates/participation_template.csv' },
+    { label: 'Excel Template', href: '/templates/participation_template.xlsx' },
+  ],
+  committee: [
+    { label: 'CSV Template', href: '/templates/committee_template.csv' },
+    { label: 'Excel Template', href: '/templates/committee_template.xlsx' },
+  ],
+};
+const detailFields = [['gender', 'Gender'], ['ic_number', 'IC Number'], ['phone_number', 'Phone'], ['faculty', 'Faculty'], ['current_college', 'Current College'], ['student_email', 'Student Email']];
+const blankRecord = { matric_number: '', student_name: '', activity_name: '', activity_date: '', position: 'AJK' };
+const inputClass = 'mt-1 w-full rounded-lg border border-surface-container bg-surface-container-low p-3 text-on-surface';
+function Icon({ children }) { return <span className="material-symbols-outlined">{children}</span>; }
+
+function UploadBox({ kind, title, explanation, sessionId, activityId }) {
+  const inputRef = useRef(null);
+  const [file, setFile] = useState(null);
+  const [localError, setLocalError] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const canUpload = Boolean(sessionId && activityId);
+
+  const changeFile = (event) => {
+    if (!canUpload || uploading) return;
+    const next = event.target.files?.[0] ?? null;
+    setLocalError('');
+    if (next && !/\.(csv|xls|xlsx)$/i.test(next.name)) {
+      setLocalError('Select a CSV or Excel (.xls/.xlsx) file.');
+      setFile(null);
+      event.target.value = '';
+      return;
+    }
+    if (next && next.size > 10 * 1024 * 1024) {
+      setLocalError('Maximum file size is 10 MB.');
+      setFile(null);
+      event.target.value = '';
+      return;
+    }
+    setFile(next);
+  };
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!canUpload || !file || uploading) return;
+    const payload = new FormData();
+    payload.append('academic_session_id', String(sessionId));
+    payload.append('activity_application_id', String(activityId));
+    payload.append('file', file);
+    setUploading(true);
+    setLocalError('');
+    router.post(`/staff/participation-records/import/${kind}`, payload, {
+      forceFormData: true,
+      preserveScroll: true,
+      onProgress: (e) => setProgress(e.percentage ?? 0),
+      onError: (errors) => setLocalError(errors.file || errors.activity_application_id || errors.academic_session_id || 'The upload could not be completed.'),
+      onSuccess: () => { setFile(null); if (inputRef.current) inputRef.current.value = ''; },
+      onFinish: () => setUploading(false),
+    });
+  };
+
+  return (
+    <section className="rounded-xl bg-surface-container-lowest p-6 shadow-sm">
+      <div className="flex items-center gap-3">
+        <Icon>upload_file</Icon>
+        <h2 className="font-headline-sm font-bold text-on-surface">{title}</h2>
+      </div>
+      <p className="mt-2 text-sm text-on-surface-variant">{explanation}</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {files[kind].map((template) => (
+          <a key={template.href} href={template.href} download className="rounded-lg border border-primary px-3 py-2 text-sm font-semibold text-primary hover:opacity-80">
+            <Icon>download</Icon> {template.label}
+          </a>
+        ))}
+      </div>
+      <form onSubmit={submit} className="mt-5">
+        <label htmlFor={`upload-${kind}`} className={`flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-surface-container-low p-8 text-center ${canUpload && !uploading ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}>
+          <Icon>{canUpload ? "file_upload" : "lock"}</Icon>
+          <span className="font-semibold text-on-surface">Choose CSV / Excel file</span>
+          <span className="text-xs text-secondary">{canUpload ? "CSV, XLS or XLSX · Maximum 10 MB" : "Select an academic session and approved activity first."}</span>
+        </label>
+        <input id={`upload-${kind}`} ref={inputRef} type="file" accept=".csv,.xls,.xlsx" onChange={changeFile} disabled={!canUpload || uploading} className="sr-only" />
+        {file && <p className="mt-3 break-all text-sm text-on-surface">Selected: {file.name}</p>}
+        {localError && <p role="alert" className="mt-3 text-sm text-red-600">{localError}</p>}
+        {uploading && <p className="mt-2 text-sm text-secondary">Uploading: {progress}%</p>}
+        <button disabled={!canUpload || !file || uploading} type="submit" className="mt-5 w-full rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-50">
+          {uploading ? 'Importing...' : `Import ${title}`}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function RecordsTable({ kind, pagination, onEdit, onDelete, filters, onFilter, batches = [] }) {
+  const records = pagination?.data || [];
+  const [search, setSearch] = useState(filters.search || '');
+
+  useEffect(() => { setSearch(filters.search || ''); }, [filters.search]);
+
+  const applySearch = (event) => {
+    event.preventDefault();
+    onFilter(kind, { ...filters, search });
+  };
+
+  return (
+    <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
+      <h2 className="font-headline-sm font-bold text-on-surface">
+        {kind === 'participation' ? 'Participation Records' : 'Committee Positions'} ({pagination?.total ?? 0} matching)
+      </h2>
+      <form onSubmit={applySearch} className="mt-4 flex flex-wrap items-end gap-3">
+        <div className="min-w-[220px] flex-1">
+          <label htmlFor={`search-${kind}`} className="block text-sm font-semibold">Search any column</label>
+          <input id={`search-${kind}`} type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder="Matric, name, faculty, activity..." className={inputClass} />
+        </div>
+        <button type="submit" className="rounded-lg bg-primary px-4 py-3 font-semibold text-on-primary">Search</button>
+        <button type="button" className="rounded-lg bg-surface-container-low px-4 py-3 font-semibold text-primary"
+          onClick={() => { setSearch(''); onFilter(kind, { ...filters, search: '' }); }}>Clear</button>
+        <div>
+          <label htmlFor={`sort-${kind}`} className="block text-sm font-semibold">Sort by</label>
+          <select id={`sort-${kind}`} className={inputClass} value={filters.sort}
+            onChange={(e) => onFilter(kind, { ...filters, sort: e.target.value })}>
+            <option value="activity_date">Activity Date</option>
+            <option value="activity_name">Activity Name</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`direction-${kind}`} className="block text-sm font-semibold">Order</label>
+          <select id={`direction-${kind}`} className={inputClass} value={filters.direction}
+            onChange={(e) => onFilter(kind, { ...filters, direction: e.target.value })}>
+            <option value="asc">Ascending</option>
+            <option value="desc">Descending</option>
+          </select>
+        </div>
+      </form>
+      <div className="mt-4 max-w-lg">
+        <label htmlFor={`filter-batch-${kind}`} className="block text-sm font-semibold">Show records from uploaded file</label>
+        <select id={`filter-batch-${kind}`} value={filters.batch || 'all'} className={inputClass}
+          onChange={(e) => onFilter(kind, { ...filters, batch: e.target.value })}>
+          <option value="all">All uploaded files</option>
+          <option value="legacy">Legacy records (uploaded before file tracking)</option>
+          {batches.filter((b) => b.type === kind).map((b) =>
+            <option key={b.id} value={String(b.id)}>{b.original_filename} — {b.activity_name} ({b.activity_date}) #{b.id}</option>)}
+        </select>
+      </div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-surface-container-low text-on-surface"><tr>
+            {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Current College', 'Role', 'Merit', 'Actions'].map((header) => <th key={header} className="p-3">{header}</th>)}
+          </tr></thead>
+          <tbody>{records.map((record) => <tr key={record.id} className="border-b border-surface-container">
+            <td className="p-3">{record.student_name}<div className="text-xs text-secondary">{record.activity_name} · {String(record.activity_date).slice(0, 10)}</div></td>
+            <td className="p-3 whitespace-nowrap">{record.matric_number}</td>
+            <td className="p-3">{record.gender || '—'}</td>
+            <td className="p-3 whitespace-nowrap">{record.ic_number || '—'}</td>
+            <td className="p-3 whitespace-nowrap">{record.phone_number || '—'}</td>
+            <td className="p-3">{record.faculty || '—'}</td>
+            <td className="p-3">{record.current_college || '—'}</td>
+            <td className="p-3">{kind === 'committee' ? record.position : 'Participant'}</td>
+            <td className="p-3">{record.merit_allocation ?? '—'}</td>
+            <td className="p-3"><div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => onEdit(kind, record)} className="rounded-lg bg-surface-container-low px-3 py-2 font-semibold text-primary">Edit</button>
+              <button type="button" onClick={() => onDelete(kind, record)} className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700">Delete</button>
+            </div></td>
+          </tr>)}</tbody>
+        </table>
+        {records.length === 0 && <p className="p-6 text-center text-secondary">No matching records for this academic session.</p>}
+      </div>
+      {pagination?.links?.length > 3 && <nav aria-label={`${kind} pages`} className="mt-4 flex flex-wrap gap-2">
+        {pagination.links.map((link, i) => (
+          <button key={i} type="button" disabled={!link.url || link.active} onClick={() => router.visit(link.url, { preserveScroll: true, preserveState: true })}
+            className={`rounded border px-3 py-2 text-sm ${link.active ? 'bg-primary text-on-primary' : 'text-primary'} disabled:opacity-50`
+            }>{link.label.replace(/<[^>]*>/g, '').replace(/&laquo;/g, '«').replace(/&raquo;/g, '»')}</button>
+        ))}
+      </nav>}
+    </section>
+  );
+}
+
+const defaultFilter = { search: '', sort: 'activity_date', direction: 'desc', batch: 'all' };
+
+export default function StudentParticipation({ sessions = [], selectedSession = null, participations, committees, filters = {}, importReport = null, notice = null, batches = [], approvedApplications = [] }) {
+  const [activityId, setActivityId] = useState('');
+  const chosenActivity = approvedApplications.find((a) => String(a.id) === String(activityId));
+  useEffect(() => { setActivityId(''); }, [selectedSession]);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(blankRecord);
+  const [editError, setEditError] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState('participation');
+  const [deleting, setDeleting] = useState(null);
+  const [bulkDelete, setBulkDelete] = useState(null);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingNow, setDeletingNow] = useState(false);
+  const [deletingBatch, setDeletingBatch] = useState(null);
+  const [batchConfirmation, setBatchConfirmation] = useState('');
+  const selected = sessions.find((s) => Number(s.id) === Number(selectedSession));
+
+  const getFilter = (kind) => ({ ...defaultFilter, ...(filters[kind] || {}) });
+  const filterQuery = (kind, newFilter) => {
+    const next = {
+      participation: kind === 'participation' ? newFilter : getFilter('participation'),
+      committee: kind === 'committee' ? newFilter : getFilter('committee'),
+    };
+    return {
+      session: selectedSession,
+      participation_search: next.participation.search,
+      participation_sort: next.participation.sort,
+      participation_direction: next.participation.direction,
+      participation_batch: next.participation.batch,
+      committee_search: next.committee.search,
+      committee_sort: next.committee.sort,
+      committee_direction: next.committee.direction,
+      committee_batch: next.committee.batch,
+    };
+  };
+  const changeFilter = (kind, newFilter) => {
+    router.get('/staff/participation-records', filterQuery(kind, newFilter), {
+      preserveState: true, preserveScroll: true, replace: true,
+    });
+  };
+
+  const openEdit = (kind, record) => {
+    setEditing({ kind, id: record.id, linked: Boolean(record.activity_application_id) });
+    setForm({ matric_number: record.matric_number, student_name: record.student_name, activity_name: record.activity_name,
+      activity_date: String(record.activity_date).slice(0, 10), position: record.position || 'AJK', ...Object.fromEntries(detailFields.map(([key]) => [key, record[key] ?? ''])) });
+    setEditError({});
+  };
+  const saveEdit = (event) => {
+    event.preventDefault();
+    if (!editing || saving) return;
+    setSaving(true);
+    router.patch(`/staff/participation-records/${editing.kind}/${editing.id}`, form, {
+      preserveScroll: true,
+      onError: (errors) => setEditError(errors),
+      onSuccess: () => { setEditing(null); setEditError({}); },
+      onFinish: () => setSaving(false),
+    });
+  };
+
+  const confirmDelete = () => {
+    if (!deleting || deletingNow) return;
+    setDeletingNow(true);
+    router.delete(`/staff/participation-records/${deleting.kind}/${deleting.record.id}`, {
+      preserveScroll: true,
+      onSuccess: () => setDeleting(null),
+      onError: () => setDeleteError('Could not delete the selected record.'),
+      onFinish: () => setDeletingNow(false),
+    });
+  };
+  const confirmBulkDelete = () => {
+    if (!bulkDelete || confirmText !== 'DELETE' || deletingNow) return;
+    setDeletingNow(true);
+    router.delete(`/staff/participation-records/${bulkDelete.kind}`, {
+      data: {
+        scope: bulkDelete.scope,
+        academic_session_id: bulkDelete.scope === 'session' ? selectedSession : null,
+        confirmation: confirmText,
+      },
+      preserveScroll: true,
+      onSuccess: () => { setBulkDelete(null); setConfirmText(''); setDeleteError(''); },
+      onError: (errors) => setDeleteError(Object.values(errors).join(' ') || 'Could not delete records.'),
+      onFinish: () => setDeletingNow(false),
+    });
+  };
+
+  const confirmDeleteBatch = () => {
+    if (!deletingBatch || batchConfirmation !== 'DELETE' || deletingNow) return;
+    setDeletingNow(true);
+    setDeleteError('');
+    router.delete(`/staff/participation-records/uploads/${deletingBatch.id}`, {
+      data: { confirmation: 'DELETE' }, preserveScroll: true,
+      onSuccess: () => { setDeletingBatch(null); setBatchConfirmation(''); },
+      onError: (errors) => setDeleteError(Object.values(errors).join(' ') || 'Could not delete this upload.'),
+      onFinish: () => setDeletingNow(false),
+    });
+  };
+
+  return <AppLayout profile={profile} sessionLabel={`Academic Session: ${selected?.name || 'Select session'}`}>
+    <div className="mx-auto w-full max-w-[1500px] pb-space-xl">
+      <header className="border-b border-surface-container py-space-lg">
+        <p className="text-sm font-semibold uppercase tracking-wider text-primary">Felo & Staff Operations</p>
+        <h1 className="mt-2 font-headline-lg font-bold text-on-surface">Record Participation (CSV/Excel)</h1>
+        <p className="mt-2 text-on-surface-variant">Import, search, sort, edit and delete participation or committee records.</p>
+      </header>
+      <div className="mt-6 max-w-sm">
+        <label htmlFor="participation-session" className="block font-semibold text-on-surface">Academic Session</label>
+        <select id="participation-session" className={inputClass} value={selectedSession || ''}
+          onChange={(e) => { setActivityId(''); router.get('/staff/participation-records', { session: e.target.value }, { preserveScroll: true }); }}>
+          <option value="">Choose an academic session</option>
+          {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.is_current ? ' (Current)' : ''}</option>)}
+        </select>
+      </div>
+      <div className="mt-4 max-w-xl">
+        <label htmlFor="approved-activity" className="block font-semibold text-on-surface">Select Approved Activity *</label>
+        <select id="approved-activity" disabled={!selectedSession} className={inputClass} value={chosenActivity ? activityId : ''}
+          onChange={(e) => setActivityId(e.target.value)}>
+          <option value="">Choose an approved activity</option>
+          {approvedApplications.map((a) => <option key={a.id} value={String(a.id)}>
+            {a.activity_name} — {a.activity_date} · Semester {a.semester}
+          </option>)}
+        </select>
+        <p className="mt-2 text-sm text-secondary">{chosenActivity
+          ? `Activity date (${chosenActivity.activity_date}) and name are filled automatically. You can upload Google Forms responses directly.`
+          : !selectedSession ? 'Select an academic session first.' : approvedApplications.length ? 'Select an activity before importing either record type.'
+          : 'No approved activities match this academic session.'}</p>
+      </div>
+      {notice && <div role="status" className="mt-5 rounded-lg bg-green-100 p-4 text-green-800">{notice}</div>}
+      {importReport && <section role="status" className="mt-6 rounded-xl bg-surface-container-lowest p-5 shadow-sm">
+        <h2 className="font-headline-sm font-bold">Import Results — {importReport.type === 'committee' ? 'Committee Positions' : 'Participation'}</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-4">
+          {[['Rows processed', importReport.processed], ['Imported', importReport.imported], ['Duplicates skipped', importReport.duplicates], ['Invalid', importReport.invalid]].map(([label, number]) =>
+            <div key={label} className="rounded-lg bg-surface-container-low p-3"><div className="text-2xl font-bold">{number}</div><div className="text-sm text-secondary">{label}</div></div>)}
+        </div>
+        {importReport.linked > 0 && <p className="mt-3 text-sm text-secondary">Existing records linked to selected activity: {importReport.linked}</p>}
+        {importReport.errors?.length > 0 && <div className="mt-4">
+          <h3 className="font-semibold">Rows needing correction</h3>
+          <ul className="mt-2 max-h-64 list-disc overflow-y-auto pl-6 text-sm text-red-700">
+            {importReport.errors.map((error, i) => <li key={i}>Row {error.row}: {error.message}</li>)}
+          </ul>
+          <p className="mt-2 text-xs text-secondary">Showing up to 100 row errors. Fix those rows and upload again; previously imported rows will be skipped as duplicates.</p>
+        </div>}
+      </section>}
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <UploadBox key={`participation-${selectedSession}-${chosenActivity?.id ?? "none"}`} kind="participation" title="Participation Records" explanation="Upload students who participated in activities." sessionId={selectedSession} activityId={chosenActivity?.id} />
+        <UploadBox key={`committee-${selectedSession}-${chosenActivity?.id ?? "none"}`} kind="committee" title="Committee Positions" explanation="Upload student committees: AJK, HOD, or MT only." sessionId={selectedSession} activityId={chosenActivity?.id} />
+      </div>
+      <section className="mt-6 rounded-xl bg-surface-container-lowest p-6 shadow-sm">
+        <h2 className="font-headline-sm font-bold text-on-surface">Uploaded Activity Files ({batches.length})</h2>
+        <p className="mt-2 text-sm text-on-surface-variant">
+          Each upload is tracked separately. Delete File Records removes only student rows first imported from that file.
+          Files uploaded before this feature was installed are shown as Legacy records and have no original file history.
+        </p>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-surface-container-low"><tr>
+              {['File / Activity', 'Category', 'Activity Date', 'Remaining Records', 'Uploaded', 'Actions'].map((h) => <th className="p-3" key={h}>{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {batches.map((b) => <tr key={b.id} className="border-b border-surface-container">
+                <td className="p-3"><p className="break-all font-semibold">{b.original_filename}</p><p>{b.activity_name}</p></td>
+                <td className="p-3">{b.type === 'committee' ? 'Committee' : 'Participation'}</td>
+                <td className="p-3">{b.activity_date}</td>
+                <td className="p-3">{b.remaining_count}</td>
+                <td className="p-3">{b.created_at}</td>
+                <td className="p-3"><button type="button" className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700"
+                  onClick={() => { setDeletingBatch(b); setBatchConfirmation(''); setDeleteError(''); }}>
+                  Delete File Records
+                </button></td>
+              </tr>)}
+            </tbody>
+          </table>
+          {batches.length === 0 && <p className="p-6 text-center text-secondary">No tracked uploads for this session yet.</p>}
+        </div>
+      </section>
+      <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setTab('participation')} className={`rounded-lg px-4 py-2 font-semibold ${tab === 'participation' ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-primary'}`}>Participation</button>
+          <button type="button" onClick={() => setTab('committee')} className={`rounded-lg px-4 py-2 font-semibold ${tab === 'committee' ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-primary'}`}>Committee Positions</button>
+        </div>
+        <button type="button" className="rounded-lg border border-red-300 px-4 py-2 font-semibold text-red-700"
+          disabled={!selectedSession} onClick={() => { setConfirmText(''); setDeleteError(''); setBulkDelete({ kind: tab, scope: 'session' }); }}>
+          Delete All {tab === 'participation' ? 'Participation' : 'Committee'} Records...
+        </button>
+      </div>
+      {tab === 'participation'
+        ? <RecordsTable kind="participation" pagination={participations} onEdit={openEdit} onDelete={(kind, record) => { setDeleteError(''); setDeleting({ kind, record }); }} filters={getFilter('participation')} onFilter={changeFilter} batches={batches} />
+        : <RecordsTable kind="committee" pagination={committees} onEdit={openEdit} onDelete={(kind, record) => { setDeleteError(''); setDeleting({ kind, record }); }} filters={getFilter('committee')} onFilter={changeFilter} batches={batches} />}
+    </div>
+
+    {editing && <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="edit-record-title" className="my-auto w-full max-w-lg rounded-xl bg-surface-container-lowest p-6 shadow-xl">
+        <h2 id="edit-record-title" className="font-headline-sm font-bold text-on-surface">Edit {editing.kind === 'committee' ? 'Committee Position' : 'Participation'} Record</h2>
+        <form onSubmit={saveEdit} className="mt-4 space-y-3">
+          {[['matric_number', 'Matric Number', 'text'], ['student_name', 'Student Name', 'text'], ['activity_name', 'Activity Name', 'text'], ['activity_date', 'Activity Date', 'date']].map(([key, label, type]) => <div key={key}>
+            <label className="block font-semibold" htmlFor={`edit-${key}`}>{label}</label>
+            <input id={`edit-${key}`} type={type} required readOnly={editing.linked && ['activity_name', 'activity_date'].includes(key)} className={inputClass} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+            {editError[key] && <p className="mt-1 text-sm text-red-600">{editError[key]}</p>}
+          </div>)}
+          {detailFields.map(([key, label]) => <div key={key}>
+            <label className="block font-semibold" htmlFor={`edit-${key}`}>{label}</label>
+            <input id={`edit-${key}`} type={key === 'student_email' ? 'email' : 'text'} className={inputClass} value={form[key] ?? ''} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+            {editError[key] && <p className="mt-1 text-sm text-red-600">{editError[key]}</p>}
+          </div>)}
+          {editing.kind === 'committee' && <div>
+            <label htmlFor="edit-position" className="block font-semibold">Position</label>
+            <select id="edit-position" value={form.position} className={inputClass} onChange={(e) => setForm((f) => ({ ...f, position: e.target.value }))}>
+              <option value="AJK">AJK</option><option value="HOD">HOD</option><option value="MT">MT</option>
+            </select>
+            {editError.position && <p className="text-sm text-red-600">{editError.position}</p>}
+          </div>}
+          <div className="flex justify-end gap-3 pt-4">
+            <button type="button" disabled={saving} onClick={() => setEditing(null)} className="rounded-lg bg-surface-container-low px-4 py-2">Cancel</button>
+            <button type="submit" disabled={saving} className="rounded-lg bg-primary px-5 py-2 font-semibold text-on-primary disabled:opacity-50">{saving ? 'Saving...' : 'Save Changes'}</button>
+          </div>
+        </form>
+      </div>
+    </div>}
+
+    {deleting && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="delete-one-title" className="w-full max-w-md rounded-xl bg-surface-container-lowest p-6 shadow-xl">
+        <h2 id="delete-one-title" className="font-headline-sm font-bold text-on-surface">Permanently delete this record?</h2>
+        <p className="mt-3 text-on-surface-variant"><strong>{deleting.record.student_name}</strong> — {deleting.record.activity_name}</p>
+        <p className="mt-2 text-sm text-red-700">Only this {deleting.kind} database record will be deleted. This cannot be undone.</p>
+        {deleteError && <p role="alert" className="mt-2 text-red-700">{deleteError}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" disabled={deletingNow} onClick={() => setDeleting(null)} className="rounded-lg bg-surface-container-low px-4 py-2">Cancel</button>
+          <button type="button" disabled={deletingNow} onClick={confirmDelete} className="rounded-lg bg-red-600 px-5 py-2 font-semibold text-white">{deletingNow ? 'Deleting...' : 'Delete Record'}</button>
+        </div>
+      </div>
+    </div>}
+
+    {deletingBatch && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="delete-upload-title"
+        className="w-full max-w-lg rounded-xl bg-surface-container-lowest p-6 shadow-xl">
+        <h2 id="delete-upload-title" className="font-headline-sm font-bold text-red-700">Delete records from this uploaded file?</h2>
+        <p className="mt-3 break-all font-semibold">{deletingBatch.original_filename}</p>
+        <p className="mt-1 text-on-surface-variant">{deletingBatch.activity_name} · {deletingBatch.activity_date} · {deletingBatch.remaining_count} record(s)</p>
+        <p className="mt-3 text-sm text-red-700">This removes only records imported from this specific file, not other activities or uploads. It cannot be undone.</p>
+        <label htmlFor="delete-file-confirmation" className="mt-4 block font-semibold">Type DELETE to confirm</label>
+        <input id="delete-file-confirmation" className={inputClass} value={batchConfirmation}
+          onChange={(e) => setBatchConfirmation(e.target.value)} autoComplete="off" />
+        {deleteError && <p role="alert" className="mt-2 text-red-700">{deleteError}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" disabled={deletingNow} onClick={() => setDeletingBatch(null)} className="rounded-lg bg-surface-container-low px-4 py-2">Cancel</button>
+          <button type="button" disabled={deletingNow || batchConfirmation !== 'DELETE'} onClick={confirmDeleteBatch}
+            className="rounded-lg bg-red-600 px-5 py-2 font-semibold text-white disabled:opacity-50">{deletingNow ? 'Deleting...' : "Delete This File's Records"}</button>
+        </div>
+      </div>
+    </div>}
+
+    {bulkDelete && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="delete-all-title" className="w-full max-w-lg rounded-xl bg-surface-container-lowest p-6 shadow-xl">
+        <h2 id="delete-all-title" className="font-headline-sm font-bold text-red-700">Delete all {bulkDelete.kind} records?</h2>
+        <p className="mt-3 text-on-surface-variant">This permanently deletes database records, including those hidden by search filters. It does not affect the other record category.</p>
+        <fieldset className="mt-4 space-y-2">
+          <legend className="font-semibold">Deletion scope</legend>
+          <label className="flex items-start gap-2"><input type="radio" name="delete-scope" checked={bulkDelete.scope === 'session'}
+            onChange={() => { setConfirmText(''); setBulkDelete((x) => ({ ...x, scope: 'session' })); }} /> Selected session ({selected?.name || 'none'}) only</label>
+          <label className="flex items-start gap-2 text-red-700"><input type="radio" name="delete-scope" checked={bulkDelete.scope === 'all'}
+            onChange={() => { setConfirmText(''); setBulkDelete((x) => ({ ...x, scope: 'all' })); }} /> All academic sessions (entire {bulkDelete.kind} table)</label>
+        </fieldset>
+        <label htmlFor="delete-confirmation" className="mt-5 block font-semibold">Type DELETE to confirm</label>
+        <input id="delete-confirmation" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" className={inputClass} />
+        {deleteError && <p role="alert" className="mt-2 text-red-700">{deleteError}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" disabled={deletingNow} onClick={() => setBulkDelete(null)} className="rounded-lg bg-surface-container-low px-4 py-2">Cancel</button>
+          <button type="button" disabled={deletingNow || confirmText !== 'DELETE'} onClick={confirmBulkDelete}
+            className="rounded-lg bg-red-600 px-5 py-2 font-semibold text-white disabled:opacity-50">{deletingNow ? 'Deleting...' : 'Permanently Delete All'}</button>
+        </div>
+      </div>
+    </div>}
+  </AppLayout>;
+}
+
+==============================
+FILE: database/migrations/2026_11_26_220000_create_participation_import_batches_table.php
+==============================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration {
+    public function up(): void
+    {
+        Schema::create('participation_import_batches', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('academic_session_id')->constrained('academic_sessions')->restrictOnDelete();
+            $table->string('type', 20); // participation or committee
+            $table->string('original_filename');
+            $table->string('activity_name');
+            $table->date('activity_date');
+            $table->unsignedInteger('imported_count')->default(0);
+            $table->unsignedInteger('duplicate_count')->default(0);
+            $table->unsignedInteger('invalid_count')->default(0);
+            $table->timestamps();
+        });
+
+        Schema::table('student_participations', function (Blueprint $table) {
+            $table->foreignId('import_batch_id')->nullable()
+                ->constrained('participation_import_batches')->nullOnDelete();
+        });
+        Schema::table('student_committee_positions', function (Blueprint $table) {
+            $table->foreignId('import_batch_id')->nullable()
+                ->constrained('participation_import_batches')->nullOnDelete();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('student_committee_positions', fn (Blueprint $table) => $table->dropConstrainedForeignId('import_batch_id'));
+        Schema::table('student_participations', fn (Blueprint $table) => $table->dropConstrainedForeignId('import_batch_id'));
+        Schema::dropIfExists('participation_import_batches');
+    }
+};
+
+==============================
+FILE: routes/web.php
+==============================
+<?php
+
+use App\Http\Controllers\ActivityApplicationController;
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\ChatbotInfoController;
+use App\Http\Controllers\Admin\StudentParticipationUploadController;
+use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
+use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
+use App\Http\Controllers\Admin\Hostel\HostelActivityHistoryController;
+use App\Http\Controllers\Admin\Hostel\HostelBlockEligibilityController;
+use App\Http\Controllers\Admin\Hostel\HostelPlacementController;
+use App\Http\Controllers\Admin\Hostel\MockStudentSimulationController;
+use App\Http\Controllers\Admin\Hostel\MockStudentAllocationController;
+use App\Http\Controllers\Student\Hostel\MyRoomController;
+
+use App\Http\Controllers\PicDirectoryController;
+use App\Models\ActivityApplication;
+use App\Models\ActivityParticipation;
+use App\Models\BusSchedule;
+use App\Models\ChatbotInfo;
+use App\Models\ChatbotInfoLog;
+use App\Models\HostelBed;
+use App\Models\HostelReservation;
+use App\Models\HostelRoom;
+use App\Models\PicDirectory;
+use App\Models\StudentCommitteePosition;
+use App\Models\StudentParticipation;
+use App\Support\ActivityStudentReachMetrics;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use App\Http\Controllers\BusScheduleController;
+use App\Http\Controllers\StudentParticipationController;
+
+Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
+Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
+Route::get('/dashboard', [AuthenticatedSessionController::class, 'redirectToDashboard'])
+    ->middleware('auth')
+    ->name('dashboard');
+Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
+    ->middleware('auth')
+    ->name('logout');
+
+Route::get('/student/dashboard', function (Request $request) {
+    return Inertia::render('Student/Dashboard', [
+        'activities' => ActivityApplication::query()
+            ->where('status', 'approved')
+            ->where('start_at', '>=', now())
+            ->orderBy('start_at')
+            ->get([
+                'id',
+                'activity_name',
+                'organization',
+                'start_at',
+                'venue',
+                'merit_tier',
+                'google_sheet_url',
+            ]),
+        'studentName' => $request->user()->name,
+    ]);
+})->middleware(['auth', 'role:student'])->name('student.dashboard');
+
+Route::get('/student/merit', function (Request $request) {
+    $participations = ActivityParticipation::query()
+        ->whereRaw('LOWER(student_email) = ?', [mb_strtolower($request->user()->email)])
+        ->with('activityApplication:id,activity_name')
+        ->orderByDesc('academic_year')
+        ->orderByDesc('semester')
+        ->orderByDesc('id')
+        ->get([
+            'id',
+            'activity_application_id',
+            'academic_year',
+            'semester',
+            'role',
+            'merit_allocation',
+        ]);
+
+    return Inertia::render('Student/Merit', [
+        'participations' => $participations,
+        'totalMerit' => $participations->sum('merit_allocation'),
+        'activityCount' => $participations->pluck('activity_application_id')->unique()->count(),
+        'studentName' => $request->user()->name,
+    ]);
+})->middleware(['auth', 'role:student'])->name('student.merit');
+
+Route::middleware(['auth', 'role:staff,admin'])->group(function () {
+
+// =====================================================
+// STAFF HOMEPAGE
+// =====================================================
+
+Route::get('/staff/dashboard', function (Request $request) {
+    $applications = ActivityApplication::query()
+        ->where('felo_id', $request->user()->getAuthIdentifier());
+    $statusCounts = (clone $applications)
+        ->selectRaw('status, COUNT(*) AS total')
+        ->groupBy('status')
+        ->pluck('total', 'status')
+        ->all();
+
+    return Inertia::render('Staff/Dashboard', [
+        'metrics' => [
+            'totalApplications' => array_sum($statusCounts),
+            'pendingApplications' => $statusCounts['pending'] ?? 0,
+            'approvedActivities' => $statusCounts['approved'] ?? 0,
+            'participationRecords' => StudentParticipation::query()->count(),
+            'committeeRecords' => StudentCommitteePosition::query()->count(),
+        ],
+        'applicationStatusCounts' => [
+            'draft' => $statusCounts['draft'] ?? 0,
+            'pending' => $statusCounts['pending'] ?? 0,
+            'approved' => $statusCounts['approved'] ?? 0,
+            'rejected' => $statusCounts['rejected'] ?? 0,
+        ],
+        'recentApplications' => (clone $applications)
+            ->latest()
+            ->limit(5)
+            ->get(['id', 'activity_name', 'status', 'start_at', 'created_at']),
+    ]);
+})->name('staff.dashboard');
+
+Route::get('/', function (Request $request) {
+    return Inertia::render('ActivityApplication', [
+        'applications' => ActivityApplication::query()
+            ->when($request->user(), fn ($query, $user) => $query->where('felo_id', $user->getAuthIdentifier()))
+            ->withCount('paperworkDocuments')
+            ->latest()
+            ->get()
+            ->each(fn (ActivityApplication $application) => $application->setAttribute(
+                'paperwork_document_count',
+                $application->paperwork_documents_count + ($application->proposal_document_path ? 1 : 0),
+            )),
+    ]);
+})->name('staff');
+
+Route::post('/activity-applications', [ActivityApplicationController::class, 'store'])
+    ->name('activity-applications.store');
+
+Route::patch('/activity-applications/{application}', [ActivityApplicationController::class, 'update'])
+    ->name('activity-applications.update');
+Route::get('/activity-applications/{application}/students', [ActivityApplicationController::class, 'students'])
+    ->name('activity-applications.students');
+Route::get('/activity-applications/{application}/students/csv', [ActivityApplicationController::class, 'studentsCsv'])
+    ->name('activity-applications.students.csv');
+
+});
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+Route::get('/admin/dashboard', function () {
+    $applications = ActivityApplication::query();
+    $statusCounts = (clone $applications)
+        ->selectRaw('status, COUNT(*) as aggregate')
+        ->groupBy('status')
+        ->pluck('aggregate', 'status');
+    $monthlyApplications = (clone $applications)
+        ->where('created_at', '>=', now()->startOfMonth()->subMonths(5))
+        ->get(['created_at'])
+        ->groupBy(fn (ActivityApplication $application) => $application->created_at->format('Y-m'));
+    $activeReservations = HostelReservation::query()
+        ->where(function ($query) {
+            $query->where('status', 'confirmed')
+                ->orWhere(function ($query) {
+                    $query->where('status', 'held')
+                        ->where('hold_expires_at', '>', now());
+                });
+        });
+
+    return Inertia::render('Admin/Dashboard', [
+        'metrics' => [
+            'totalApplications' => (clone $applications)->count(),
+            'pendingApplications' => (int) ($statusCounts['pending'] ?? 0),
+            'approvedActivities' => (int) ($statusCounts['approved'] ?? 0),
+            'registeredParticipants' => ActivityParticipation::query()->count(),
+            'uniqueStudents' => ActivityParticipation::query()->distinct('student_id')->count('student_id'),
+            'participationRecords' => StudentParticipation::query()->count(),
+            'committeePositions' => StudentCommitteePosition::query()->count(),
+            'hostelRooms' => HostelRoom::query()->count(),
+            'hostelBeds' => HostelBed::query()->count(),
+            'activeReservations' => (clone $activeReservations)->count(),
+            'busSchedules' => BusSchedule::query()->count(),
+            'picContacts' => PicDirectory::query()->count(),
+        ],
+        'statusCounts' => [
+            'draft' => (int) ($statusCounts['draft'] ?? 0),
+            'pending' => (int) ($statusCounts['pending'] ?? 0),
+            'approved' => (int) ($statusCounts['approved'] ?? 0),
+            'rejected' => (int) ($statusCounts['rejected'] ?? 0),
+        ],
+        'monthlyApplications' => collect(range(5, 0))
+            ->map(function (int $monthsAgo) use ($monthlyApplications) {
+                $month = now()->startOfMonth()->subMonths($monthsAgo);
+
+                return [
+                    'label' => $month->format('M'),
+                    'count' => $monthlyApplications->get($month->format('Y-m'), collect())->count(),
+                ];
+            })
+            ->values(),
+        'studentReach' => ActivityStudentReachMetrics::forApplications($applications),
+    ]);
+})->name('admin.dashboard');
+
+Route::get('/admin/students/upload', [StudentParticipationUploadController::class, 'create'])
+    ->name('admin.students.upload.create');
+Route::post('/admin/students/upload/preview', [StudentParticipationUploadController::class, 'preview'])
+    ->name('admin.students.upload.preview');
+Route::post('/admin/students/upload', [StudentParticipationUploadController::class, 'store'])
+    ->name('admin.students.upload.store');
+Route::get('/admin/students/upload/rules', [StudentParticipationUploadController::class, 'rules'])
+    ->name('admin.students.upload.rules');
+Route::patch('/admin/students/{participation}', [StudentParticipationUploadController::class, 'update'])
+    ->name('admin.students.update');
+
+});
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+Route::get('/admin', function () {
+
+    $chatbot = ChatbotInfo::query()->first();
+
+    if ($chatbot === null) {
+        $chatbot = ChatbotInfo::create([
+            'content_id' => 'INFO-KTR-001',
+            'category' => 'Registration Guidelines',
+            'target_audience' => 'All Undergraduate Residents',
+            'title' => 'Room Registration Procedures & Guidelines',
+            'keywords' => 'registration, guidelines, room booking, step by step',
+            'content' => "1. Check Registration Period: Ensure your cohort's window is active in the KTR Portal.\n2. Browse Available Blocks: Review room configurations for Block TR01 - TR06.\n3. Review Eligibility & Merit Cutoff: Verify minimum collegiate merit requirement (>= 65 merit points).\n4. Select Desired Room & Bed: Choose your vacant bed slot (Bed A or Bed B).\n5. Confirm & Submit Reservation: Finalize acknowledgment of UTM Residential Regulations.\n6. Need Assistance? Contact your assigned Felo Penasihat Blok or visit the KTR Administration Office.",
+            'faqs' => [
+                ['question' => 'When can I register for a room?', 'answer' => 'Check the active registration period in the KTR Portal.'],
+                ['question' => 'What is the minimum merit requirement?', 'answer' => 'A minimum of 65 merit points is required.'],
+                ['question' => 'Who can help me with registration?', 'answer' => 'Contact your assigned Felo Penasihat Blok or visit the KTR Administration Office.'],
+            ],
+            'status' => 'not deployed',
+        ]);
+    }
+
+    $chatbotLogs = ChatbotInfoLog::query()
+        ->where('chatbot_info_id', $chatbot->id)
+        ->latest('id')
+        ->limit(8)
+        ->get();
+
+    $applications = ActivityApplication::query()
+        ->whereIn('status', [
+            'pending',
+            'approved',
+            'rejected',
+        ])
+        ->with('paperworkDocuments')
+        ->latest()
+        ->get()
+        ->each(function (ActivityApplication $application) {
+            $files = $application->paperworkDocuments
+                ->map(fn ($document) => [
+                    'name' => $document->original_name,
+                    'url' => route('admin.activity-applications.document-file', [
+                        'application' => $application->id,
+                        'document' => $document->id,
+                    ]),
+                ]);
+
+            if ($application->proposal_document_path) {
+                $files->prepend([
+                    'name' => basename($application->proposal_document_path),
+                    'url' => route('admin.activity-applications.document', $application),
+                ]);
+            }
+
+            $application->setAttribute('paperwork_files', $files->values());
+            $application->setAttribute('has_proposal_document', $files->isNotEmpty());
+        });
+
+    return Inertia::render('Admin', [
+        'applications' => $applications,
+        'chatbot' => $chatbot,
+        'chatbotLogs' => $chatbotLogs,
+        'showChatbot' => request()->query('modal') === 'chatbot',
+        'successMessage' => session('success'),
+        'notificationWarning' => session('notificationWarning'),
+    ]);
+
+})->name('admin');
+
+Route::patch('/admin/activity-applications/{application}', [ActivityApplicationController::class, 'review'])
+    ->name('admin.activity-applications.review');
+
+Route::delete('/admin/activity-applications/{application}', [ActivityApplicationController::class, 'adminDestroy'])
+    ->name('admin.activity-applications.destroy');
+
+Route::get(
+    '/admin/activity-applications/{application}/documents/{document}',
+    [ActivityApplicationController::class, 'documentFile'],
+)->whereNumber('document')
+    ->name('admin.activity-applications.document-file');
+
+Route::get('/admin/activity-applications/{application}/document', [ActivityApplicationController::class, 'document'])
+    ->name('admin.activity-applications.document');
+
+});
+// =====================================================
+// PIC DIRECTORY MANAGEMENT
+// =====================================================
+
+// Student Support - PIC Directory (Sprint 3)
+Route::get(
+    '/student/support',
+    [PicDirectoryController::class, 'studentIndex']
+)->middleware(['auth', 'role:student'])
+  ->name('student.support');
+
+// Public PIC Directory (Read Only)
+Route::get(
+    '/pic-directory',
+    [PicDirectoryController::class, 'publicIndex']
+)->name('pic-directory.public');
+
+
+// Student MyRoom
+Route::get(
+    '/student/hostel/my-room',
+    [MyRoomController::class, 'index']
+)->name('student.hostel.my-room');
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+// Admin PIC Directory
+Route::get(
+    '/admin/pic-directory',
+    [PicDirectoryController::class, 'index']
+)->name('admin.pic-directory.index');
+
+// Add PIC
+Route::post(
+    '/admin/pic-directory',
+    [PicDirectoryController::class, 'store']
+)->name('admin.pic-directory.store');
+
+// Update PIC
+Route::post(
+    '/admin/pic-directory/{picDirectory}',
+    [PicDirectoryController::class, 'update']
+)->name('admin.pic-directory.update');
+
+// Delete PIC
+Route::delete(
+    '/admin/pic-directory/{picDirectory}',
+    [PicDirectoryController::class, 'destroy']
+)->name('admin.pic-directory.destroy');
+
+// =====================================================
+// CHATBOT MANAGEMENT
+// =====================================================
+
+Route::put(
+    '/chatbot-info/{id}',
+    [ChatbotInfoController::class, 'update']
+)->name('chatbot.update');
+
+Route::post(
+    '/chatbot-info/{id}/deploy',
+    [ChatbotInfoController::class, 'deploy']
+)->name('chatbot.deploy');
+
+Route::post(
+    '/chatbot-info/{id}/submit',
+    [ChatbotInfoController::class, 'deploy']
+)->name('chatbot.submit');
+
+Route::get('/chatbot-ui', function () {
+    return redirect()->route('admin', [
+        'modal' => 'chatbot',
+    ]);
+});
+
+
+// =====================================================
+// ADMIN SUPPORT
+// =====================================================
+
+Route::get('/admin/support', function () {
+    return inertia('AdminSupport');
+});
+
+
+// =====================================================
+// HOSTEL MANAGEMENT
+// =====================================================
+
+// Hostel Room Inventory
+
+Route::get(
+    '/admin/hostel/rooms',
+    [HostelInventoryController::class, 'index']
+)->name('admin.hostel.rooms.index');
+
+Route::patch(
+    '/admin/hostel/reservations/{reservation}/move',
+    [HostelPlacementController::class, 'move']
+)->name('admin.hostel.reservations.move');
+
+Route::patch(
+    '/admin/hostel/reservations/{reservation}/release',
+    [HostelPlacementController::class, 'release']
+)->name('admin.hostel.reservations.release');
+
+// Hostel Activity History
+Route::get(
+    '/admin/hostel/activity-history',
+    [HostelActivityHistoryController::class, 'index']
+)->name('admin.hostel.activity-history.index');
+
+ // =====================================================
+ // BUS SCHEDULE MANAGEMENT
+ // =====================================================
+
+ // Display bus schedules by academic session
+Route::get(
+    '/admin/bus-schedule',
+    [BusScheduleController::class, 'index']
+)->name('admin.bus-schedule');
+
+ // Upload or replace a bus schedule
+Route::post(
+    '/admin/bus-schedule',
+    [BusScheduleController::class, 'store']
+)->name('admin.bus-schedule.store');
+
+ // =====================================================
+ // HOSTEL BED RESTRICTIONS
+ // =====================================================
+
+ // Store Bed Restrictions
+ Route::post(
+     '/admin/hostel/beds/{bed}/restrictions',
+     [HostelAvailabilityController::class, 'store']
+ )->name('admin.hostel.beds.restrictions.store');
+
+// Restore Bed Restrictions & Block Eligibility
+Route::patch(
+    '/admin/hostel/beds/{bed}/restrictions/{restriction}/restore',
+    [HostelAvailabilityController::class, 'restore']
+)->name('admin.hostel.beds.restrictions.restore');
+
+Route::post(
+    '/admin/hostel/blocks/{block}/closures',
+    [HostelAvailabilityController::class, 'closeBlock']
+)->name('admin.hostel.blocks.closures.store');
+
+Route::patch(
+    '/admin/hostel/blocks/{block}/closures/{closure}/reopen',
+    [HostelAvailabilityController::class, 'reopenBlock']
+)->name('admin.hostel.blocks.closures.reopen');
+
+Route::get(
+    '/admin/hostel/block-eligibility',
+    [HostelBlockEligibilityController::class, 'index']
+)->name('admin.hostel.block-eligibility.index');
+
+Route::patch(
+    '/admin/hostel/blocks/{block}/eligibility',
+    [HostelBlockEligibilityController::class, 'update']
+)->name('admin.hostel.block-eligibility.update');
+});
+
+Route::middleware(['auth', 'role:staff,admin'])->group(function () {
+
+ // =====================================================
+ // STUDENT PARTICIPATION RECORDS
+ // =====================================================
+
+ Route::get(
+     '/staff/participation-records',
+     [StudentParticipationController::class, 'index']
+ )->name('staff.participation.index');
+
+ Route::post(
+     '/staff/participation-records/import/{type}',
+     [StudentParticipationController::class, 'import']
+ )->whereIn('type', ['participation', 'committee'])
+  ->name('staff.participation.import');
+
+ Route::patch(
+     '/staff/participation-records/{type}/{record}',
+     [StudentParticipationController::class, 'update']
+ )->whereIn('type', ['participation', 'committee'])
+  ->name('staff.participation.update');
+
+ // Delete an individual record
+ Route::delete(
+     '/staff/participation-records/{type}/{record}',
+     [StudentParticipationController::class, 'destroy']
+ )->whereIn('type', ['participation', 'committee'])
+  ->whereNumber('record')
+  ->name('staff.participation.destroy');
+
+ // Delete all records for a selected category
+ Route::delete(
+     '/staff/participation-records/{type}',
+     [StudentParticipationController::class, 'destroyAll']
+ )->whereIn('type', ['participation', 'committee'])
+  ->name('staff.participation.destroy-all');
+
+ // Delete records from one uploaded file
+ Route::delete(
+     '/staff/participation-records/uploads/{batch}',
+     [StudentParticipationController::class, 'destroyBatch']
+ )->whereNumber('batch')
+  ->name('staff.participation.uploads.destroy');
+
+});
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+    // =====================================================
+    //                  MERIT TYPE MANAGEMENT
+    // =====================================================
+    Route::prefix('admin/master-data/merit')->name('admin.master-data.merit.')->group(function () {
+        Route::get(
+            '/',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'index']
+        )->name('index');
+        Route::post(
+            '/',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'store']
+        )->name('store');
+        Route::put(
+            '/{meritType}',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'update']
+        )->name('update');
+        Route::delete(
+            '/{meritType}',
+            [\App\Http\Controllers\Admin\MeritTypeController::class, 'destroy']
+        )->name('destroy');
+    });
+});
+
+// STUDENT CAN VIEW MERIT
+Route::get('/student/merit', fn () => \Inertia\Inertia::render('Student/ViewMerit'))->name('student.merit');
+Route::get('/admin/master-data/roles', fn () => \Inertia\Inertia::render('Admin/RolesManagement'))->name('admin.master-data.roles.index');
+
+//SIMULATION ROUTES
+
+Route::middleware(['auth', 'role:admin'])->group(function () {
+
+    Route::get(
+        '/admin/hostel/simulation/students',
+        [MockStudentSimulationController::class, 'index']
+    )->name('admin.hostel.simulation.students.index');
+
+    Route::post(
+        '/admin/hostel/simulation/students/preview',
+        [MockStudentSimulationController::class, 'previewWorkbook']
+    )->name('admin.hostel.simulation.students.preview');
+
+    Route::post(
+        '/admin/hostel/simulation/students/import',
+        [MockStudentSimulationController::class, 'importStudents']
+    )->name('admin.hostel.simulation.students.import');
+
+    Route::get(
+        '/admin/hostel/simulation/allocations',
+        [MockStudentAllocationController::class, 'index']
+    )->name('admin.hostel.simulation.allocations.index');
+
+    Route::post(
+        '/admin/hostel/simulation/allocations',
+        [MockStudentAllocationController::class, 'store']
+    )->name('admin.hostel.simulation.allocations.store');
+
+});

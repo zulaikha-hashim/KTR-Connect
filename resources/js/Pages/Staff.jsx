@@ -6,7 +6,7 @@ const staffNavigation = [
   {
     title: 'Student Resident',
     items: [
-      { label: 'Merit & Room Eligibility', icon: 'verified', path: 'student-merit-and-room-eligibility', href: '#' },
+      { label: 'Merit & Room Eligibility', icon: 'verified', path: 'student-merit-and-room-eligibility', href: '/student/merit' },
       { label: 'Activity Directory & Details', icon: 'event_available', path: 'student-activity-directory', href: '#' },
     ],
   },
@@ -14,14 +14,46 @@ const staffNavigation = [
     title: 'Felo & Staff Operations',
     items: [
       { label: 'Manage Activities', icon: 'post_add', path: 'manage-activities-and-proposals', href: '/', active: true },
-      { label: 'Record Participation (CSV/Excel)', icon: 'upload_file', path: 'record-participation-upload', href: '#' },
+      {
+        label: 'Record Participation (CSV/Excel)',
+        icon: 'table_view',
+        path: 'participation-records',
+        href: '/staff/participation-records',
+      },
       { label: 'Merit Status Reports', icon: 'summarize', path: 'staff-merit-analytics-reports', href: '#' },
     ],
   },
   {
     title: 'Collegiate Administration',
     items: [
-      { label: 'Activity Review & Approvals', icon: 'fact_check', path: 'activity-reviews-and-approvals', href: '/admin' },
+      {
+      label: 'Activity Review & Approvals',
+      icon: 'fact_check',
+      path: 'activity-reviews-and-approvals',
+      href: '/admin',
+      },
+      {
+        label: 'PIC Directory Management',
+        icon: 'contacts',
+        path: 'pic-directory-management',
+        href: '/admin/pic-directory',
+        active: false,
+      },
+      {
+      label: 'Upload / Update Bus Schedule',
+      icon: 'upload_file',
+      path: 'bus-schedule',
+      href: '/admin/bus-schedule',
+    },
+
+    ],
+  },
+  {
+    title: 'Master Data Management',
+    items: [
+      { label: 'Roles Management', icon: 'badge', href: '/admin/master-data/roles' },
+      { label: 'Status Management', icon: 'toggle_on', href: '#' },
+      { label: 'Merit Management', icon: 'military_tech', href: '/admin/master-data/merit' },
     ],
   },
 ];
