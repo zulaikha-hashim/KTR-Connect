@@ -25,9 +25,7 @@ const sharedNavigation = [
     items: [
       { label: 'Dashboard', icon: 'dashboard', path: 'collegiate-admin-dashboard', href: '/admin/dashboard' },
       { label: 'Activity Review & Approvals', icon: 'fact_check', path: 'activity-reviews-and-approvals', href: '/admin' },
-      { label: 'Update Chatbot Information', icon: 'smart_toy', path: 'update-chatbot-information', href: '/admin?modal=chatbot' },
       { label: 'Support & External Links', icon: 'link', path: 'admin-support', href: '/admin/support' },
-      { label: 'PIC Directory Management', icon: 'contacts', path: 'pic-directory-management', href: '/admin/pic-directory' },
       { label: 'Upload / Update Bus Schedule', icon: 'directions_bus', path: 'bus-schedule', href: '/admin/bus-schedule' },
     ],
   },
@@ -37,6 +35,9 @@ const sharedNavigation = [
       { label: 'Roles Management', icon: 'badge', path: 'roles-management', href: '/admin/master-data/roles' },
       { label: 'Merit Management', icon: 'military_tech', path: 'merit-management', href: '/admin/master-data/merit' },
       { label: 'Status Management', icon: 'toggle_on', path: 'status-management', href: '#' },
+      { label: 'Fellow Duty Management', icon: 'event_available', path: 'fellow-duty-management', href: '/admin/fellow-duty' },
+      { label: 'PIC Directory Management', icon: 'contacts', path: 'pic-directory-management', href: '/admin/pic-directory' },
+      { label: 'Update Chatbot Information', icon: 'smart_toy', path: 'update-chatbot-information', href: '/admin?modal=chatbot' },
     ],
   },
   {

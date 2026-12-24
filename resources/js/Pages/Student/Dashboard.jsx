@@ -1,4 +1,5 @@
 import AppLayout from '../../Components/AppLayout';
+import { Link } from '@inertiajs/react';
 
 function formatActivityDate(value) {
   if (!value) return 'Date to be announced';
@@ -9,7 +10,122 @@ function formatActivityDate(value) {
     : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-export default function StudentDashboard({ activities = [], studentName = null }) {
+function FellowPhoto({ person }) {
+  if (!person?.photo_url) {
+    return (
+      <div aria-hidden="true" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary-fixed font-headline-sm font-bold text-primary">
+        {person?.name?.trim()?.[0]?.toUpperCase() ?? '?'}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      alt={person.name}
+      className="h-16 w-16 shrink-0 rounded-full object-cover"
+      onError={(event) => {
+        event.currentTarget.hidden = true;
+      }}
+      src={person.photo_url}
+    />
+  );
+}
+
+function FellowDutySection({ currentDuty }) {
+  const active = currentDuty?.active_fellow;
+
+  return (
+    <section className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 className="font-headline-sm font-bold text-on-surface">Fellow-in-Charge This Week</h2>
+            {currentDuty && (
+              <span className="rounded-full bg-primary-fixed px-3 py-1 text-xs font-semibold text-primary">
+                Week {currentDuty.academic_week} · {currentDuty.duty_period || `${currentDuty.week_start_date} – ${currentDuty.week_end_date}`}
+              </span>
+            )}
+          </div>
+
+          {currentDuty ? (
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
+              <div className="rounded-xl border border-surface-container p-4">
+                {active ? (
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <FellowPhoto person={active} />
+                    <div className="min-w-0">
+                      <p className="font-label-sm font-semibold uppercase tracking-wide text-primary">{currentDuty.active_role} · Currently active</p>
+                      <p className="mt-1 truncate font-label-lg font-bold text-on-surface">{active.name}</p>
+                      <p className="font-body-sm text-secondary">{active.role} · {active.status}</p>
+                      {active.email && <a className="mt-1 block break-all text-sm text-primary hover:underline" href={`mailto:${active.email}`}>{active.email}</a>}
+                      {active.phone && <a className="mt-1 block text-sm text-primary hover:underline" href={`tel:${active.phone}`}>{active.phone}</a>}
+                      {currentDuty.emergency_hotline && (
+                        <a className="mt-1 block text-sm font-semibold text-primary hover:underline" href={`tel:${currentDuty.emergency_hotline}`}>
+                          Duty hotline · {currentDuty.emergency_hotline}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="font-label-md font-bold text-on-surface">No duty personnel are available</p>
+                    <p className="mt-1 text-sm text-secondary">The primary Fellow, replacement, and standby personnel are unavailable.</p>
+                    <a className="mt-2 inline-flex font-label-md font-semibold text-primary hover:underline" href={`tel:${currentDuty.office_contact.phone_link}`}>
+                      {currentDuty.office_contact.name} · {currentDuty.office_contact.phone}
+                    </a>
+                  </div>
+                )}
+                {active && currentDuty.active_role !== 'Primary Fellow' && (
+                  <p className="mt-3 rounded-lg bg-surface-container-low p-3 text-sm text-on-surface">
+                    Originally assigned: <strong>{currentDuty.primary_fellow?.name ?? 'Personnel no longer available'}</strong>
+                  </p>
+                )}
+                {!currentDuty.contact_details_visible && (
+                  <p className="mt-2 text-xs text-secondary">Direct contact details are not published.</p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-sm text-on-surface">
+                  <strong>Covered blocks:</strong> {currentDuty.assigned_blocks || 'Not specified'}
+                </p>
+                <p className="text-sm text-on-surface">
+                  <strong>Primary availability:</strong> {currentDuty.primary_status}
+                </p>
+                <p className="text-sm text-on-surface">
+                  <strong>Replacement:</strong> {currentDuty.replacement_fellow?.name ?? 'Not assigned'} ({currentDuty.replacement_status})
+                </p>
+                {currentDuty.standby_personnel.length > 0 && (
+                  <div className="text-sm text-on-surface">
+                    <strong>Standby:</strong>
+                    <ul className="mt-1 list-inside list-disc text-secondary">
+                      {currentDuty.standby_personnel.map((person, index) => (
+                        <li key={`${person.name}-${index}`}>{person.name} · {person.status}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <p className="text-sm text-secondary">{currentDuty.duty_office_location} · {currentDuty.consultation_hours}</p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-secondary">No duty assignment is published for the current week.</p>
+          )}
+        </div>
+
+        <Link
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary-container px-4 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition hover:opacity-90"
+          href="/student/duty-roster"
+        >
+          View Duty Roster
+          <span aria-hidden="true" className="material-symbols-outlined text-lg">arrow_forward</span>
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+export default function StudentDashboard({ activities = [], currentDuty = null, studentName = null }) {
   return (
     <AppLayout profile={{ name: studentName || 'Student', description: 'Student' }}>
       <div className="mx-auto max-w-7xl space-y-6 py-8">
@@ -18,6 +134,8 @@ export default function StudentDashboard({ activities = [], studentName = null }
           <h1 className="mt-2 text-3xl font-bold tracking-tight">Student dashboard</h1>
           <p className="mt-2 max-w-2xl text-sm text-on-primary/80">Upcoming approved activities and registration information.</p>
         </header>
+
+        <FellowDutySection currentDuty={currentDuty} />
 
         <section id="activities" className="rounded-2xl bg-surface-container-lowest p-6 shadow-sm">
           <h2 className="text-xl font-bold text-on-surface">Upcoming activities</h2>

@@ -3,6 +3,8 @@
 use App\Http\Controllers\ActivityApplicationController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\ChatbotInfoController;
+use App\Http\Controllers\Admin\FellowDutyManagementController;
+use App\Http\Controllers\StudentDutyRosterController;
 use App\Http\Controllers\Admin\StudentParticipationUploadController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
@@ -27,6 +29,7 @@ use App\Models\PicDirectory;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
 use App\Support\ActivityStudentReachMetrics;
+use App\Support\StudentDutyRosterData;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -58,9 +61,14 @@ Route::get('/student/dashboard', function (Request $request) {
                 'merit_tier',
                 'google_sheet_url',
             ]),
+        'currentDuty' => app(StudentDutyRosterData::class)->currentAssignment(),
         'studentName' => $request->user()->name,
     ]);
 })->middleware(['auth', 'role:student'])->name('student.dashboard');
+
+Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
+    ->middleware(['auth', 'role:student'])
+    ->name('student.duty-roster');
 
 Route::get('/student/merit', function (Request $request) {
     $participations = ActivityParticipation::query()
@@ -407,6 +415,15 @@ Route::delete(
     '/admin/pic-directory/{picDirectory}',
     [PicDirectoryController::class, 'destroy']
 )->name('admin.pic-directory.destroy');
+
+Route::get('/admin/fellow-duty', [FellowDutyManagementController::class, 'index'])
+    ->name('admin.fellow-duty.index');
+Route::post('/admin/fellow-duty', [FellowDutyManagementController::class, 'store'])
+    ->name('admin.fellow-duty.store');
+Route::put('/admin/fellow-duty/{fellowDutyRoster}', [FellowDutyManagementController::class, 'update'])
+    ->name('admin.fellow-duty.update');
+Route::delete('/admin/fellow-duty/{fellowDutyRoster}', [FellowDutyManagementController::class, 'destroy'])
+    ->name('admin.fellow-duty.destroy');
 
 // =====================================================
 // CHATBOT MANAGEMENT
