@@ -159,6 +159,11 @@ export default function Admin({
   applications: submittedApplications = [],
   chatbot = null,
   chatbotLogs = [],
+  chatbotVersions = [],
+  chatbotEntries = [],
+  recentlyDeletedVersions = [],
+  recentlyDeletedCount = 0,
+  lastDeployedAt = null,
   showChatbot = false,
   successMessage = null,
   notificationWarning = null,
@@ -166,6 +171,20 @@ export default function Admin({
   const applications = useMemo(
     () => submittedApplications.map(toReviewApplication),
     [submittedApplications],
+  );
+  const navigationSections = useMemo(
+    () => adminNavigation.map((section) => ({
+      ...section,
+      items: section.items.map((item) => ({
+        ...item,
+        active: item.path === 'update-chatbot-information'
+          ? showChatbot
+          : item.path === 'activity-reviews-and-approvals'
+            ? !showChatbot
+            : item.active,
+      })),
+    })),
+    [showChatbot],
   );
   const [selectedId, setSelectedId] = useState(null);
   const [activeFilter, setActiveFilter] = useState('pending');
@@ -337,11 +356,21 @@ export default function Admin({
 
   return (
     <AppLayout
+      navigationSections={navigationSections}
       profile={adminProfile}
       sessionLabel="Academic Session: Sem 1, 2026/2027"
     >
       {showChatbot ? (
-        <Chatbot chatbot={chatbot} chatbotLogs={chatbotLogs} successMessage={successMessage} />
+        <Chatbot
+          chatbot={chatbot}
+          chatbotLogs={chatbotLogs}
+          chatbotVersions={chatbotVersions}
+          chatbotEntries={chatbotEntries}
+          recentlyDeletedVersions={recentlyDeletedVersions}
+          recentlyDeletedCount={recentlyDeletedCount}
+          lastDeployedAt={lastDeployedAt}
+          successMessage={successMessage}
+        />
       ) : (
         <>
       <div className="mx-auto w-full max-w-[1800px] pb-space-xl">

@@ -22,6 +22,7 @@ use App\Models\AccountStatusHistory;
 use App\Models\BusSchedule;
 use App\Models\ChatbotInfo;
 use App\Models\ChatbotInfoLog;
+use App\Models\ChatbotInfoVersion;
 use App\Models\HostelBed;
 use App\Models\HostelAuditLog;
 use App\Models\HostelReservation;
@@ -464,7 +465,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 
 Route::get('/admin', function () {
 
-    $chatbot = ChatbotInfo::query()->first();
+    $chatbot = ChatbotInfo::query()->find(request()->query('chatbot_id'))
+        ?? ChatbotInfo::query()->first();
 
     if ($chatbot === null) {
         $chatbot = ChatbotInfo::create([
@@ -483,11 +485,43 @@ Route::get('/admin', function () {
         ]);
     }
 
+    $chatbotEntries = ChatbotInfo::query()
+        ->orderBy('id')
+        ->get([
+            'id',
+            'content_id',
+            'category',
+            'target_audience',
+            'title',
+            'keywords',
+            'content',
+            'faqs',
+            'status',
+            'updated_at',
+        ]);
+    $chatbotEntryIds = $chatbotEntries->pluck('id');
     $chatbotLogs = ChatbotInfoLog::query()
-        ->where('chatbot_info_id', $chatbot->id)
+        ->whereIn('chatbot_info_id', $chatbotEntryIds)
+        ->whereIn('action', [
+            'Draft saved',
+            'Deployed',
+            'Version deleted',
+            'Version restored',
+            'Permanently deleted',
+        ])
         ->latest('id')
-        ->limit(8)
+        ->limit(5)
         ->get();
+    $chatbotVersions = ChatbotInfoVersion::query()
+        ->with('chatbotInfo:id,content_id,title,category,status')
+        ->latest('updated_at')
+        ->latest('id')
+        ->get();
+    $recentlyDeletedVersions = ChatbotInfoVersion::onlyTrashed()
+        ->with('chatbotInfo:id,content_id,title,category')
+        ->latest('deleted_at')
+        ->get();
+    $lastDeployedVersion = $chatbotVersions->firstWhere('status', 'deployed');
 
     $applications = ActivityApplication::query()
         ->whereIn('status', [
@@ -523,6 +557,11 @@ Route::get('/admin', function () {
         'applications' => $applications,
         'chatbot' => $chatbot,
         'chatbotLogs' => $chatbotLogs,
+        'chatbotVersions' => $chatbotVersions,
+        'chatbotEntries' => $chatbotEntries,
+        'recentlyDeletedVersions' => $recentlyDeletedVersions,
+        'recentlyDeletedCount' => $recentlyDeletedVersions->count(),
+        'lastDeployedAt' => $lastDeployedVersion?->updated_at,
         'showChatbot' => request()->query('modal') === 'chatbot',
         'successMessage' => session('success'),
         'notificationWarning' => session('notificationWarning'),
@@ -600,10 +639,20 @@ Route::delete(
 // CHATBOT MANAGEMENT
 // =====================================================
 
+Route::post(
+    '/chatbot-info',
+    [ChatbotInfoController::class, 'store']
+)->name('chatbot.store');
+
 Route::put(
     '/chatbot-info/{id}',
     [ChatbotInfoController::class, 'update']
 )->name('chatbot.update');
+
+Route::delete(
+    '/chatbot-info/{id}',
+    [ChatbotInfoController::class, 'destroy']
+)->name('chatbot.destroy');
 
 Route::post(
     '/chatbot-info/{id}/deploy',
@@ -611,9 +660,29 @@ Route::post(
 )->name('chatbot.deploy');
 
 Route::post(
+    '/chatbot-info/{id}/versions/{versionId}/deploy',
+    [ChatbotInfoController::class, 'deployVersion']
+)->name('chatbot.versions.deploy');
+
+Route::post(
     '/chatbot-info/{id}/submit',
     [ChatbotInfoController::class, 'deploy']
 )->name('chatbot.submit');
+
+Route::delete(
+    '/chatbot-info/{id}/versions/{versionId}',
+    [ChatbotInfoController::class, 'destroyVersion']
+)->name('chatbot.versions.destroy');
+
+Route::post(
+    '/chatbot-info/{id}/versions/{versionId}/restore',
+    [ChatbotInfoController::class, 'restoreVersion']
+)->name('chatbot.versions.restore');
+
+Route::delete(
+    '/chatbot-info/{id}/versions/{versionId}/permanently',
+    [ChatbotInfoController::class, 'permanentlyDeleteVersion']
+)->name('chatbot.versions.permanently-delete');
 
 Route::get('/chatbot-ui', function () {
     return redirect()->route('admin', [
