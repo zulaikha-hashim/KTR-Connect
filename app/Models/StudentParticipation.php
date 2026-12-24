@@ -7,7 +7,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StudentParticipation extends Model
 {
-    protected $fillable = ['academic_session_id', 'import_batch_id', 'matric_number', 'student_name', 'activity_name', 'activity_date'];
+    protected $fillable = [
+        'academic_session_id',
+        'activity_application_id',
+        'import_batch_id',
+        'matric_number',
+        'student_name',
+        'activity_name',
+        'activity_date',
+        'gender',
+        'ic_number',
+        'phone_number',
+        'faculty',
+        'current_college',
+        'student_email',
+    ];
 
     protected $casts = ['activity_date' => 'date:Y-m-d'];
 

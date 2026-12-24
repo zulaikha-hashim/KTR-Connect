@@ -10,6 +10,7 @@ use App\Models\ActivityParticipation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -115,6 +116,39 @@ class ActivityApplicationController extends Controller
         );
     }
 
+    // Read all existing admin uploads plus linked staff records, with one row per matric number.
+    // Admin data takes precedence; committee takes precedence over general participation.
+    private function activityStudentQuery(ActivityApplication $application)
+    {
+        $columns = ['id', 'activity_application_id', 'academic_year', 'semester', 'student_id',
+            'student_name', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college',
+            'role', 'student_email', 'merit_allocation', 'additional_data'];
+        $admin = DB::table('activity_participations as ap')
+            ->where('ap.activity_application_id', $application->id)
+            ->selectRaw("CONCAT('admin-', ap.id) as id")
+            ->addSelect(array_map(fn ($column) => 'ap.'.$column, array_slice($columns, 1)));
+
+        $staff = function (string $table, string $prefix, string $role) use ($application) {
+            return DB::table($table.' as sp')
+                ->where('sp.activity_application_id', $application->id)
+                ->whereNotExists(function ($query) use ($application) {
+                    $query->selectRaw('1')->from('activity_participations as ap')
+                        ->where('ap.activity_application_id', $application->id)
+                        ->whereRaw('UPPER(TRIM(ap.student_id)) = UPPER(TRIM(sp.matric_number))');
+                })
+                ->selectRaw("CONCAT('{$prefix}-', sp.id) as id, sp.activity_application_id, ? as academic_year, ? as semester, sp.matric_number as student_id, sp.student_name, sp.gender, sp.ic_number, sp.phone_number, sp.faculty, sp.current_college, {$role} as role, sp.student_email, NULL as merit_allocation, NULL as additional_data", [$application->academic_year, $application->semester]);
+        };
+        $committee = $staff('student_committee_positions', 'committee', "CASE WHEN sp.position = 'MT' THEN 'MT' ELSE 'Crew' END");
+        $participation = $staff('student_participations', 'staff', "'Participant'")
+            ->whereNotExists(function ($query) use ($application) {
+                $query->selectRaw('1')->from('student_committee_positions as cp')
+                    ->where('cp.activity_application_id', $application->id)
+                    ->whereRaw('UPPER(TRIM(cp.matric_number)) = UPPER(TRIM(sp.matric_number))');
+            });
+        // Read-only derived table; prefixed IDs keep rows from different sources distinct.
+        return DB::query()->fromSub($admin->unionAll($committee)->unionAll($participation), 'activity_participations');
+    }
+
     public function students(Request $request, ActivityApplication $application): Response
     {
         $this->authorizeOwner($request, $application);
@@ -123,8 +157,7 @@ class ActivityApplicationController extends Controller
         ]);
         $role = $validated['role'] ?? null;
 
-        $roleCounts = ActivityParticipation::query()
-            ->where('activity_application_id', $application->id)
+        $roleCounts = $this->activityStudentQuery($application)
             ->selectRaw('role, COUNT(*) as aggregate')
             ->groupBy('role')
             ->pluck('aggregate', 'role');
@@ -140,10 +173,9 @@ class ActivityApplicationController extends Controller
             'selectedRole' => $role,
             'roleCounts' => collect(self::PARTICIPATION_ROLES)
                 ->mapWithKeys(fn (string $studentRole) => [$studentRole => (int) ($roleCounts[$studentRole] ?? 0)]),
-            'participations' => ActivityParticipation::query()
-                ->where('activity_application_id', $application->id)
+            'participations' => $this->activityStudentQuery($application)
                 ->when($role, fn ($query) => $query->where('role', $role))
-                ->orderBy('student_name')
+                ->orderBy('student_name')->orderBy('id')
                 ->paginate(15)
                 ->withQueryString(),
         ]);
@@ -155,8 +187,7 @@ class ActivityApplicationController extends Controller
         $validated = $request->validate([
             'role' => ['nullable', Rule::in(self::PARTICIPATION_ROLES)],
         ]);
-        $query = ActivityParticipation::query()
-            ->where('activity_application_id', $application->id)
+        $query = $this->activityStudentQuery($application)
             ->when($validated['role'] ?? null, fn ($query, $role) => $query->where('role', $role))
             ->orderBy('student_name');
         $filename = Str::slug($application->activity_name ?: 'activity') . '-students.csv';
@@ -214,7 +245,7 @@ class ActivityApplicationController extends Controller
                     $participation->merit_allocation,
                     $participation->academic_year,
                     $participation->semester,
-                    json_encode($participation->additional_data ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                    json_encode(is_string($participation->additional_data) ? json_decode($participation->additional_data, true, 512, JSON_THROW_ON_ERROR) : ($participation->additional_data ?? []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                 ]);
             }
 

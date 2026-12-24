@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Admin\Hostel;
 use App\Http\Controllers\Controller;
 use App\Models\HostelAuditLog;
 use App\Models\HostelBed;
+use App\Models\HostelBlock;
+use App\Models\HostelBlockClosure;
 use App\Models\HostelReservation;
 use App\Models\HostelRestriction;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -154,9 +157,17 @@ class HostelAvailabilityController extends Controller
             ]);
         });
 
-        return redirect()->route('admin.hostel.rooms.index', [
-            'session' => $sessionId,
-        ]);
+        return redirect()
+            ->route('admin.hostel.rooms.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => $type === 'maintenance'
+                    ? 'Maintenance restriction successfully added.'
+                    : 'Administrative block successfully added.',
+            ]);
     }
 
     public function restore(
@@ -283,9 +294,154 @@ class HostelAvailabilityController extends Controller
             ]);
         });
 
-        return redirect()->route('admin.hostel.rooms.index', [
-            'session' => $sessionId,
+        return redirect()
+            ->route('admin.hostel.rooms.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => 'Restriction successfully ended. Bed availability has been reassessed.',
+            ]);
+    }
+    
+    public function closeBlock(Request $request, HostelBlock $block): RedirectResponse
+    {
+        $actor = $this->localPreviewActor($request);
+
+        $validated = $request->validate([
+            'session' => ['required', 'integer', 'exists:hostel_academic_sessions,id'],
+            'reason' => ['required', 'string', 'min:3', 'max:1000'],
+            'starts_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
         ]);
+
+        $sessionId = (int) $validated['session'];
+
+        $startsAt = isset($validated['starts_at'])
+            ? Carbon::createFromFormat(
+                'Y-m-d\TH:i',
+                $validated['starts_at'],
+                'Asia/Kuala_Lumpur'
+            )->utc()
+            : null;
+
+        DB::transaction(function () use (
+            $block,
+            $actor,
+            $validated,
+            $sessionId,
+            $startsAt
+        ) {
+            $lockedBlock = HostelBlock::query()
+                ->lockForUpdate()
+                ->findOrFail($block->id);
+
+            $now = now()->utc();
+
+            if ($startsAt !== null && $startsAt->lte($now)) {
+                throw ValidationException::withMessages([
+                    'starts_at' => 'Choose a future start time or leave it blank to close now.',
+                ]);
+            }
+
+            $openClosure = HostelBlockClosure::query()
+                ->where('hostel_block_id', $lockedBlock->id)
+                ->where('hostel_academic_session_id', $sessionId)
+                ->whereNull('ended_at')
+                ->lockForUpdate()
+                ->first(['id']);
+
+            if ($openClosure !== null) {
+                throw ValidationException::withMessages([
+                    'closure' => 'This block already has a closure for the selected semester.',
+                ]);
+            }
+
+            // Prevent immediate closure when residents or active holds remain.
+            if ($startsAt === null) {
+                $hasActiveReservations = HostelReservation::query()
+                    ->where('hostel_academic_session_id', $sessionId)
+                    ->whereHas('bed.room', function ($query) use ($lockedBlock) {
+                        $query->where('hostel_block_id', $lockedBlock->id);
+                    })
+                    ->where(function ($query) use ($now) {
+                        $query->where('status', 'confirmed')
+                            ->orWhere(function ($query) use ($now) {
+                                $query->where('status', 'held')
+                                    ->where('hold_expires_at', '>', $now);
+                            });
+                    })
+                    ->exists();
+
+                if ($hasActiveReservations) {
+                    throw ValidationException::withMessages([
+                        'closure' => 'This block still has residents or active holds. Relocate or release them before closing immediately. You can schedule a future closure instead.',
+                    ]);
+                }
+            }
+
+            HostelBlockClosure::create([
+                'hostel_block_id' => $lockedBlock->id,
+                'hostel_academic_session_id' => $sessionId,
+                'starts_at' => $startsAt ?? $now,
+                'reason' => $validated['reason'],
+                'created_by' => $actor->id,
+            ]);
+        }, 3);
+
+        return redirect()
+            ->route('admin.hostel.block-eligibility.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => $startsAt !== null
+                    ? 'Block closure successfully scheduled for the selected semester.'
+                    : 'Block successfully closed for the selected semester.',
+            ]);
+    }
+
+    public function reopenBlock(Request $request, HostelBlock $block, HostelBlockClosure $closure): RedirectResponse
+    {
+        $actor = $this->localPreviewActor($request);
+        $validated = $request->validate([
+            'session' => ['required', 'integer', 'exists:hostel_academic_sessions,id'],
+            'reason' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+        $sessionId = (int) $validated['session'];
+
+        DB::transaction(function () use ($block, $closure, $actor, $validated, $sessionId) {
+            HostelBlock::query()->lockForUpdate()->findOrFail($block->id);
+
+            $lockedClosure = HostelBlockClosure::query()
+                ->where('hostel_block_id', $block->id)
+                ->where('hostel_academic_session_id', $sessionId)
+                ->lockForUpdate()
+                ->findOrFail($closure->id);
+
+            if ($lockedClosure->ended_at !== null) {
+                throw ValidationException::withMessages([
+                    'closure' => 'This closure has already ended. Refresh the page.',
+                ]);
+            }
+
+            $lockedClosure->update([
+                'ended_at' => now()->utc(),
+                'ended_by' => $actor->id,
+                'end_reason' => $validated['reason'],
+            ]);
+        }, 3);
+    
+        return redirect()
+            ->route('admin.hostel.block-eligibility.index', [
+                'session' => $sessionId,
+            ])
+            ->with('toast', [
+                'id' => (string) Str::uuid(),
+                'type' => 'success',
+                'message' => 'Block closure successfully ended for the selected semester.',
+            ]);
     }
 
     private function localPreviewActor(Request $request): User

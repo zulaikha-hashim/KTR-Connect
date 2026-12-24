@@ -1,6 +1,8 @@
 import { Head, router } from '@inertiajs/react';
 import { useState } from 'react';
 import AppLayout from '../../Components/AppLayout';
+import TablePagination from '../../Components/Hostel/TablePagination';
+import useTablePagination from '../../Components/Hostel/useTablePagination';
 import RoomDetailsDialog from '../../Components/Hostel/RoomDetailsDialog';
 import BedStatusBadge from '../../Components/Hostel/BedStatusBadge';
 import ManageAvailabilityDialog from '../../Components/Hostel/ManageAvailabilityDialog';
@@ -54,7 +56,6 @@ export default function AdminInventory({
     const [bedStatus, setBedStatus] = useState('all');
     const [selectedRoom, setSelectedRoom] = useState(null);
     const [availabilityRoom, setAvailabilityRoom] = useState(null);
-    const [availabilityMessage, setAvailabilityMessage] = useState('');
 
     const [isChangingSession, setIsChangingSession] = useState(false);
     const [sessionError, setSessionError] = useState('');
@@ -68,8 +69,8 @@ export default function AdminInventory({
 
     setSelectedRoom(null);
     setAvailabilityRoom(null);
-    setAvailabilityMessage('');
     setSessionError('');
+    resetPage();
 
     router.get(
         '/admin/hostel/rooms',
@@ -114,6 +115,8 @@ export default function AdminInventory({
     )
   ));
 
+  const { pageItems, resetPage, pagination } = useTablePagination(visibleRooms);
+
   const visibleBedRecords = visibleRooms.flatMap(
     (room) => room.beds
   );
@@ -141,7 +144,13 @@ export default function AdminInventory({
       ? ((occupiedBeds / visibleBeds) * 100).toFixed(1)
       : null;
 
+  function changeFilter(setFilter, value) {
+    setFilter(value);
+    resetPage();
+  }
+
   function clearFilters() {
+    resetPage();
     setSearch('');
     setZone('all');
     setBlock('all');
@@ -167,7 +176,7 @@ export default function AdminInventory({
             Hostel Management · Sample development inventory
           </p>
 
-          <h1 className="text-2xl font-bold text-slate-900">
+          <h1 className="font-display-lg text-display-lg-mobile tracking-tight text-on-surface sm:text-display-lg">
             Room Inventory
           </h1>
 
@@ -175,15 +184,6 @@ export default function AdminInventory({
             Browse rooms and bed capacity loaded from the database.
           </p>
         </header>
-
-        {availabilityMessage && (
-          <p
-            role="status"
-            className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
-          >
-            {availabilityMessage}
-          </p>
-        )}
 
         <section
         aria-label="Academic session selection"
@@ -262,7 +262,7 @@ export default function AdminInventory({
               </p>
 
               <p className="mt-1 text-xs text-slate-500">
-                All beds in displayed rooms
+                All matching rooms across pages
               </p>
             </div>
           ))}
@@ -273,7 +273,7 @@ export default function AdminInventory({
           className="mb-6 rounded-xl border border-slate-200 bg-white p-5"
         >
           <p className="text-sm font-medium text-slate-600">
-            Occupancy of displayed rooms
+            Occupancy of matching rooms
           </p>
 
           <p className="mt-2 text-3xl font-bold text-[#7A1C2D]">
@@ -284,12 +284,12 @@ export default function AdminInventory({
 
           <p className="mt-2 text-sm text-slate-600">
             {selectedSession
-              ? `${occupiedBeds} confirmed occupied beds out of ${visibleBeds} total beds in the displayed rooms.`
+              ? `${occupiedBeds} confirmed occupied beds out of ${visibleBeds} total beds in the matching rooms.`
               : 'Select an academic session to assess occupancy.'}
           </p>
 
           <p className="mt-1 text-xs text-slate-500">
-            Includes all beds in displayed rooms. Held and unavailable beds
+            Includes all beds in matching rooms across pages. Held and unavailable beds
             are included in total capacity but are not counted as occupied.
             Clear filters to view the full loaded inventory.
           </p>
@@ -308,14 +308,14 @@ export default function AdminInventory({
                 className={controlClass}
                 placeholder="e.g. K11-02-214"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => changeFilter(setSearch, event.target.value)}
               />
             </label>
 
             <FilterSelect
-              label="Residential zone"
+              label="Designated gender"
               value={zone}
-              onChange={setZone}
+              onChange={(value) => changeFilter(setZone, value)}
               options={[
                 { value: 'all', label: 'All zones' },
                 { value: 'male', label: 'Male' },
@@ -326,7 +326,7 @@ export default function AdminInventory({
             <FilterSelect
               label="Block"
               value={block}
-              onChange={setBlock}
+              onChange={(value) => changeFilter(setBlock, value)}
               options={[
                 { value: 'all', label: 'All blocks' },
                 ...blocks.map((item) => ({
@@ -339,7 +339,7 @@ export default function AdminInventory({
             <FilterSelect
               label="Floor"
               value={floor}
-              onChange={setFloor}
+              onChange={(value) => changeFilter(setFloor, value)}
               options={[
                 { value: 'all', label: 'All floors' },
                 ...floors.map((level) => ({
@@ -354,7 +354,7 @@ export default function AdminInventory({
             <FilterSelect
               label="Category"
               value={category}
-              onChange={setCategory}
+              onChange={(value) => changeFilter(setCategory, value)}
               options={[
                 { value: 'all', label: 'All categories' },
                 ...Object.entries(categoryLabels).map(
@@ -369,7 +369,7 @@ export default function AdminInventory({
             <FilterSelect
               label="Bed status"
               value={bedStatus}
-              onChange={setBedStatus}
+              onChange={(value) => changeFilter(setBedStatus, value)}
               options={[
                 { value: 'all', label: 'All statuses' },
                 { value: 'available', label: 'Available' },
@@ -382,7 +382,7 @@ export default function AdminInventory({
 
           <p className="mt-3 text-xs text-slate-500">
             The status filter shows rooms containing at least one matching bed.
-            All beds in each matching room remain visible and are included in
+            All beds in each matching room are included in
             the summary counts.
           </p>
 
@@ -430,7 +430,7 @@ export default function AdminInventory({
               </thead>
 
               <tbody className="divide-y divide-slate-100">
-                {visibleRooms.map((room) => (
+                {pageItems.map((room) => (
                   <tr key={room.id} className="hover:bg-slate-50">
                     <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-900">
                       {room.room_number}
@@ -442,6 +442,11 @@ export default function AdminInventory({
                       <div className="text-xs capitalize text-slate-500">
                         {room.block.residential_zone}
                       </div>
+                      {room.block_closure && (
+                        <div className="mt-1 text-xs font-medium text-amber-800">
+                          {room.block_closure.active ? 'Block closed' : 'Closure scheduled'}
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-4 py-4">
@@ -498,7 +503,6 @@ export default function AdminInventory({
                               }
                               onClick={() => {
                                 setSelectedRoom(null);
-                                setAvailabilityMessage('');
                                 setAvailabilityRoom(room);
                               }}
                               className="whitespace-nowrap rounded-lg bg-[#7A1C2D] px-3 py-2 text-sm font-medium text-white hover:bg-[#651725] focus:outline-none focus:ring-2 focus:ring-[#7A1C2D] disabled:cursor-not-allowed disabled:opacity-50"
@@ -526,31 +530,38 @@ export default function AdminInventory({
             </table>
           </div>
 
-          <footer
-            aria-live="polite"
-            className="border-t border-slate-200 px-4 py-3 text-sm text-slate-600"
-          >
-            Showing {visibleRooms.length} of {rooms.length} loaded rooms
-          </footer>
+          <TablePagination
+            label="Room inventory pagination"
+            itemName="rooms"
+            {...pagination}
+          />
         </section>
 
         <RoomDetailsDialog
           room={selectedRoom}
           onClose={() => setSelectedRoom(null)}
+          rooms={rooms}
+          sessionId={selectedSessionId}
+          onMoved={() => {
+            setSelectedRoom(null);
+          }}
+          onReleased={() => {
+            setSelectedRoom(null);
+          }}
         />
 
-        {availabilityRoom && (
-          <ManageAvailabilityDialog
-            key={`${selectedSessionId}-${availabilityRoom.id}`}
-            room={availabilityRoom}
-            sessionId={selectedSessionId}
-            onClose={() => setAvailabilityRoom(null)}
-            onSaved={(message) => {
-              setAvailabilityRoom(null);
-              setAvailabilityMessage(message);
-            }}
-          />
-        )}
+      {availabilityRoom && (
+        <ManageAvailabilityDialog
+          key={`${selectedSessionId}-${availabilityRoom.id}`}
+          room={availabilityRoom}
+          sessionId={selectedSessionId}
+          onClose={() => setAvailabilityRoom(null)}
+          onSaved={() => {
+            setAvailabilityRoom(null);
+          }}
+        />
+      )}
+
       </div>
     </AppLayout>
   );

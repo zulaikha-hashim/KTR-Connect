@@ -103,11 +103,7 @@ export default function ManageAvailabilityDialog({
     const options = {
       preserveScroll: true,
       onSuccess: () => {
-        onSaved(
-          isRestoring
-            ? `Restriction ended for ${room.room_number}, Bed ${bed.label}.`
-            : `Restriction added to ${room.room_number}, Bed ${bed.label}.`
-        );
+        onSaved();
       },
     };
 
