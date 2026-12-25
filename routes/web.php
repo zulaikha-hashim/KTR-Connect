@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\Hostel\HostelPlacementController;
 use App\Http\Controllers\Admin\Hostel\MockStudentSimulationController;
 use App\Http\Controllers\Admin\Hostel\MockStudentAllocationController;
 use App\Http\Controllers\Student\Hostel\MyRoomController;
+use App\Http\Controllers\MeritReportController;
 
 use App\Http\Controllers\PicDirectoryController;
 use App\Models\ActivityApplication;
@@ -692,5 +693,23 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         '/admin/hostel/simulation/allocations',
         [MockStudentAllocationController::class, 'store']
     )->name('admin.hostel.simulation.allocations.store');
+
+});
+
+// =====================================================
+// GENERATE MERIT REPORT 
+// =====================================================
+
+Route::middleware(['auth', 'role:staff,admin'])->group(function () {
+
+    Route::get(
+        '/staff/merit-report',
+        [MeritReportController::class, 'index']
+    )->name('staff.merit-report.index');
+
+    Route::get(
+        '/staff/merit-report/pdf',
+        [MeritReportController::class, 'export']
+    )->name('staff.merit-report.export');
 
 });

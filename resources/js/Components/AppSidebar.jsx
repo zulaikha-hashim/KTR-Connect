@@ -17,8 +17,8 @@ const sharedNavigation = [
       { label: 'Manage Activities & Paperwork', icon: 'post_add', path: 'manage-activities-and-proposals', href: '/' },
       { label: 'Record Participation (Excel)', icon: 'table_view', path: 'participation-records', href: '/staff/participation-records' },
       { label: 'Live Attendance Tracking', icon: 'fact_check', path: 'live-attendance', href: '/staff/live-attendance' },
+      { label: 'Generate Merit Report', icon: 'assessment', path: 'merit-report', href: '/staff/merit-report' },
       { label: 'Upload Student Data (CSV)', icon: 'upload_file', path: 'upload-student-data', href: '/admin/students/upload', status: 'archived' },
-      { label: 'Merit Status Reports', icon: 'summarize', path: 'staff-merit-analytics-reports', href: '#' },
     ],
   },
   {
@@ -122,7 +122,13 @@ export default function AppSidebar({ pageSections = [] }) {
       if (typeof item.href !== 'string' || !item.href.startsWith('/')) return false;
 
       const [path, query = ''] = item.href.split('?');
-      return path === currentPath && query.split('#')[0] === currentQuery;
+      return (
+        path === currentPath &&
+        (
+          path === '/staff/merit-report' ||
+          query.split('#')[0] === currentQuery
+        )
+      );
     })
   );
   const activeItem = matchingItems.find((item) => item.active) ?? matchingItems[0];
