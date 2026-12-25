@@ -59,24 +59,30 @@ class StudentParticipationController extends Controller
 
     public function index(Request $request): Response
     {
+        StaffAttendanceController::finalize();
         $sessions = AcademicSession::orderByDesc('name')->get();
         $sessionId = (int) $request->query('session', 0);
         if (!$sessions->contains('id', $sessionId)) $sessionId = 0;
+        $activityId = (int) $request->query('activity', 0);
+        if ($activityId && !$this->approvedActivities($sessions->firstWhere('id', $sessionId))->whereKey($activityId)->exists()) $activityId = 0;
 
         $batches = ParticipationImportBatch::query()
             ->where('academic_session_id', $sessionId)
-            ->withCount(['participations', 'committees'])
+            ->withCount(['participations', 'committees', 'awardedParticipations', 'awardedCommittees'])
             ->orderByDesc('id')
             ->get()
             ->map(fn ($b) => [
                 'id' => $b->id,
                 'type' => $b->type,
+                'purpose' => $b->purpose,
                 'original_filename' => $b->original_filename,
                 'has_original' => (bool) ($b->stored_path && Storage::disk('local')->exists($b->stored_path)),
                 'activity_name' => $b->activity_name,
                 'activity_date' => $b->activity_date?->format('Y-m-d'),
                 'imported_count' => $b->imported_count,
-                'remaining_count' => $b->type === 'committee' ? $b->committees_count : $b->participations_count,
+                'remaining_count' => $b->purpose === 'awarded'
+                    ? ($b->type === 'committee' ? $b->awarded_committees_count : $b->awarded_participations_count)
+                    : ($b->type === 'committee' ? $b->committees_count : $b->participations_count),
                 'created_at' => $b->created_at?->format('d M Y, h:i A'),
             ]);
 
@@ -95,6 +101,7 @@ class StudentParticipationController extends Controller
             $query = $this->modelFor($type)::query()
                 ->with('importBatch:id,original_filename')
                 ->where('academic_session_id', $sessionId);
+            if ($activityId) $query->where('activity_application_id', $activityId);
 
             if ($batch !== 'all') {
                 $query->whereHas('importBatch', fn ($q) => $q->where('id', (int) $batch)
@@ -130,6 +137,7 @@ class StudentParticipationController extends Controller
         return Inertia::render('StudentParticipation', [
             'sessions' => $sessions->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'is_current' => $s->is_current])->all(),
             'selectedSession' => $sessionId ?: null,
+            'selectedActivity' => $activityId ?: null,
             'approvedApplications' => $this->approvedActivities($sessions->firstWhere('id', $sessionId))
                 ->orderByDesc('start_at')->get(['id', 'activity_name', 'academic_year', 'semester', 'start_at'])
                 ->map(fn ($a) => [
@@ -286,7 +294,7 @@ class StudentParticipationController extends Controller
                 $values['matric_number'] = strtoupper(trim($values['matric_number']));
                 $values['student_name'] = ParticipationText::normalize($values['student_name']);
                 $values['activity_name'] = ParticipationText::normalize($values['activity_name'], true);
-                if ($type === 'committee') $values['position'] = strtoupper($values['position']);
+                if ($type === 'committee') $values['position'] = trim($values['position']);
                 $date = $activityDate;
                 $values['activity_date'] = $activityDate;
                 $values = array_replace($values, $this->studentDetails($values));
@@ -297,7 +305,7 @@ class StudentParticipationController extends Controller
                     'activity_date' => ['required', 'date_format:Y-m-d'],
                     ...$this->studentDetailRules(),
                 ];
-                if ($type === 'committee') $rules['position'] = ['required', Rule::in(['AJK', 'HOD', 'MT'])];
+                if ($type === 'committee') $rules['position'] = ['required'];
                 $validator = Validator::make($values, $rules);
                 if ($validator->fails() || !$date) {
                     $report['invalid']++;
@@ -433,6 +441,7 @@ class StudentParticipationController extends Controller
 
     public function importAwarded(Request $request, string $type): RedirectResponse
     {
+        abort_unless(in_array(auth()->user()?->role, ['staff', 'admin'], true), 403);
         $model = $this->modelFor($type);
         $data = $request->validate([
             'academic_session_id' => ['required', 'integer', 'exists:academic_sessions,id'],
@@ -445,6 +454,7 @@ class StudentParticipationController extends Controller
             throw ValidationException::withMessages(['file' => 'Select an approved activity that has ended.']);
         }
         $book = null;
+        $storedPath = null;
         try {
             $book = IOFactory::load($request->file('file')->getRealPath());
             $sheet = $book->getActiveSheet();
@@ -474,7 +484,16 @@ class StudentParticipationController extends Controller
                 $rows[$matric] = [$name, (int) $points, (int) $values['merit_biru'], (int) $values['merit_merah'], $r];
             }
             if (!$rows) throw ValidationException::withMessages(['file' => 'No merit rows found.']);
-            DB::transaction(function () use ($model, $data, $rows) {
+            $file = $request->file('file');
+            $storedPath = $file->storeAs('participation-originals', (string) Str::uuid().'.'.strtolower($file->getClientOriginalExtension()), 'local');
+            if (!$storedPath) throw new \RuntimeException('Original file could not be stored.');
+            DB::transaction(function () use ($model, $data, $rows, $type, $activity, $file, $storedPath) {
+                $batch = ParticipationImportBatch::create([
+                    'academic_session_id' => $data['academic_session_id'], 'type' => $type,
+                    'purpose' => 'awarded', 'original_filename' => $file->getClientOriginalName(),
+                    'stored_path' => $storedPath, 'activity_name' => $activity->activity_name,
+                    'activity_date' => $activity->start_at->format('Y-m-d'), 'imported_count' => count($rows),
+                ]);
                 foreach ($rows as $matric => [$name, $points, $biru, $merah, $r]) {
                     $matches = $model::query()->where('academic_session_id', $data['academic_session_id'])
                         ->where('activity_application_id', $data['activity_application_id'])
@@ -486,22 +505,30 @@ class StudentParticipationController extends Controller
                     $item->awarded_merit_biru = $biru;
                     $item->awarded_merit_merah = $merah;
                     $item->awarded_points = $points;
+                    $item->awarded_import_batch_id = $batch->id;
                     $item->save();
                 }
             });
-        } catch (ValidationException $e) { throw $e; }
-        catch (Throwable $e) { report($e); throw ValidationException::withMessages(['file' => 'Could not import awarded merit. No changes were saved.']); }
+        } catch (ValidationException $e) { $this->removeOriginal($storedPath); throw $e; }
+        catch (Throwable $e) { $this->removeOriginal($storedPath); report($e); throw ValidationException::withMessages(['file' => 'Could not import awarded merit. No changes were saved.']); }
         finally { if ($book) $book->disconnectWorksheets(); }
         return back()->with('notice', count($rows).' awarded merit records updated.');
     }
 
     public function updateAwarded(Request $request, string $type, int $record): RedirectResponse
     {
+        abort_unless(in_array(auth()->user()?->role, ['staff', 'admin'], true), 403);
         $model = $this->modelFor($type);
         $item = $model::findOrFail($record);
         $activity = ActivityApplication::find($item->activity_application_id);
+        
         abort_unless($activity && $activity->status === 'approved' && $activity->end_at && now()->gte($activity->end_at), 422);
         $data = $request->validate(['awarded_points' => ['required', 'integer', 'min:0', 'max:999999'], 'awarded_merit_biru' => ['required', 'integer', 'min:0', 'max:999999'], 'awarded_merit_merah' => ['required', 'integer', 'min:0', 'max:999999']]);
+        $data['awarded_points'] =
+            (int) $data['awarded_merit_biru'] +
+            ((int) $data['awarded_merit_merah'] * 3);
+        
+        $item->awarded_import_batch_id = null;
         $item->awarded_points = $data['awarded_points'];
         $item->awarded_merit_biru = $data['awarded_merit_biru'];
         $item->awarded_merit_merah = $data['awarded_merit_merah'];
@@ -511,8 +538,10 @@ class StudentParticipationController extends Controller
 
     public function deleteAwarded(string $type, int $record): RedirectResponse
     {
+        abort_unless(in_array(auth()->user()?->role, ['staff', 'admin'], true), 403);
         $model = $this->modelFor($type);
         $item = $model::findOrFail($record);
+        $item->awarded_import_batch_id = null;
         $item->awarded_points = null;
         $item->awarded_merit_biru = null;
         $item->awarded_merit_merah = null;
@@ -530,7 +559,7 @@ class StudentParticipationController extends Controller
             'activity_name' => ['required', 'string', 'max:255'],
             'activity_date' => ['required', 'date_format:Y-m-d'],
             ...$this->studentDetailRules(),
-            ...($type === 'committee' ? ['position' => ['required', Rule::in(['AJK', 'HOD', 'MT'])]] : []),
+            ...($type === 'committee' ? ['position' => ['required', 'string', 'max:100']] : []),
         ]);
         foreach (array_keys($this->studentDetailRules()) as $field) {
             if (array_key_exists($field, $data)) {
@@ -573,12 +602,17 @@ class StudentParticipationController extends Controller
         $deleted = DB::transaction(function () use ($file) {
             // Delete only records successfully imported by this specific file.
             $model = $this->modelFor($file->type);
-            $count = $model::query()->where('import_batch_id', $file->id)->delete();
+            $count = $file->purpose === 'awarded'
+                ? $model::query()->where('awarded_import_batch_id', $file->id)->update([
+                    'awarded_import_batch_id' => null, 'awarded_points' => null,
+                    'awarded_merit_biru' => null, 'awarded_merit_merah' => null,
+                ])
+                : $model::query()->where('import_batch_id', $file->id)->delete();
             $file->delete();
             return $count;
         });
         $this->removeOriginal($file->stored_path);
-        return back()->with('notice', "Deleted {$deleted} records imported by the selected file.");
+        return back()->with('notice', $file->purpose === 'awarded' ? "Removed {$deleted} awarded allocations. Registrations and attendance retained." : "Deleted {$deleted} records imported by the selected file.");
     }
 
     public function destroyAll(Request $request, string $type): RedirectResponse
@@ -763,6 +797,7 @@ class StudentParticipationController extends Controller
             'event_date' => 'activity_date',
 
             'position',
+            'role',
             'committee_position',
             'committee_role',
             'jawatan' => 'position',
