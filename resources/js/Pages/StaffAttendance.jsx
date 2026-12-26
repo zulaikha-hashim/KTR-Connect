@@ -30,8 +30,12 @@ export default function StaffAttendance({sessions,activities,sessionId,activityI
     return <AppLayout profile={{name:'KTR Staff',description:'Live Attendance Tracking'}} sessionLabel="Academic Session">
 
     <div className="mx-auto max-w-[1500px] space-y-6 pb-10"><header className="border-b border-surface-container py-6">
-        <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Live Attendance Tracking</h1>
-        <p className="mt-1 font-body-md text-body-md text-secondary">Confirm attendance using registered matric numbers.</p></header>
+        <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">
+            Live Attendance Tracking
+        </h1>
+        <p className="mt-1 font-body-md text-body-md text-secondary">
+            Confirm attendance using registered matric numbers.
+        </p></header>
     <div className="grid gap-4 md:grid-cols-2"><label>Academic Session<select className={input} value={sessionId||''} onChange={e=>router.get(base,{session:e.target.value})}>
         <option value="">Choose session</option>{sessions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
         </select></label>

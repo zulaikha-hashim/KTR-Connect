@@ -2,41 +2,9 @@ import { useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import AppLayout from '../Components/AppLayout';
 
-const navigationSections = [
-  {
-    title: 'Collegiate Administration',
-    items: [
-      {
-        label: 'PIC Directory Management',
-        icon: 'contacts',
-        path: 'pic-directory-management',
-        href: '/admin/pic-directory',
-        active: true,
-      },
-      {
-        label: 'Activity Review & Approvals',
-        icon: 'fact_check',
-        path: 'activity-reviews-and-approvals',
-        href: '/admin',
-      },
-      {
-        label: 'Upload / Update Bus Schedule',
-        icon: 'upload_file',
-        path: 'bus-schedule',
-        href: '/admin/bus-schedule',
-      },
-    ],
-  },
-];
-
-const roles = [
-  { label: 'Admin: En. Razak', active: true },
-];
-
-const profile = {
-  name: 'En. Razak',
-  description: 'Collegiate Administrator',
-};
+const base = '/admin/pic-directory';
+const input = 'w-full rounded-lg border border-surface-container bg-surface-container-low p-3';
+const button = 'rounded-lg bg-primary px-4 py-2 font-semibold text-on-primary disabled:opacity-50';
 
 function Icon({ children }) {
   return (
@@ -85,7 +53,7 @@ export default function PicDirectoryManagement({
   const changeSession = (event) => {
     setNotice('');
     setSearch('');
-    router.get('/admin/pic-directory', { session: event.target.value }, {
+    router.get(base, { session: event.target.value }, {
       preserveScroll: true,
       preserveState: true,
     });
@@ -144,8 +112,8 @@ export default function PicDirectoryManagement({
     const isEditing = modal === 'edit';
 
     const url = isEditing
-      ? `/admin/pic-directory/${selectedPerson.id}`
-      : '/admin/pic-directory';
+      ? `${base}/${selectedPerson.id}`
+      : base;
 
     post(url, {
       forceFormData: true,
@@ -164,7 +132,7 @@ export default function PicDirectoryManagement({
   const handleDelete = () => {
     if (!selectedPerson) return;
 
-    destroy(`/admin/pic-directory/${selectedPerson.id}`, {
+    destroy(`${base}/${selectedPerson.id}`, {
       preserveScroll: true,
       onSuccess: () => {
         closeModal();
@@ -175,24 +143,18 @@ export default function PicDirectoryManagement({
 
   return (
     <AppLayout
-      navigationSections={navigationSections}
-      roles={roles}
-      profile={profile}
       sessionLabel={`Academic Session: ${currentSession?.name ?? 'Not configured'}`} 
     >
       <div className="mx-auto w-full max-w-[1500px] pb-space-xl">
 
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-surface-container py-space-lg">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-wider text-primary">
-              Residential Collegiate Administration
-            </p>
 
-            <h1 className="mt-2 font-headline-lg font-bold text-on-surface">
+            <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">
               PIC Directory Management
             </h1>
 
-            <p className="mt-2 text-on-surface-variant">
+            <p className="mt-1 font-body-md text-body-md text-secondary">
               Manage staff, fellows, and personnel contact information.
             </p>
           </div>
@@ -200,7 +162,7 @@ export default function PicDirectoryManagement({
           <button
             type="button"
             onClick={openAdd}
-            className="flex items-center gap-2 rounded-lg bg-primary px-5 py-3 font-semibold text-on-primary"
+            className={button}
           >
             <Icon>person_add</Icon>
             Add PIC
@@ -254,7 +216,7 @@ export default function PicDirectoryManagement({
               placeholder="Search by name, email or role..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full max-w-sm rounded-lg border border-surface-container bg-surface-container-low p-3 text-on-surface"
+              className={input}
             />
             </div>
           </div>
@@ -310,7 +272,7 @@ export default function PicDirectoryManagement({
                         <button
                           type="button"
                           onClick={() => openEdit(person)}
-                          className="rounded-lg bg-surface-container-low px-3 py-2 text-primary"
+                          className={button}
                         >
                           Edit
                         </button>
@@ -318,7 +280,7 @@ export default function PicDirectoryManagement({
                         <button
                           type="button"
                           onClick={() => openDelete(person)}
-                          className="rounded-lg bg-red-50 px-3 py-2 text-red-700"
+                          className={button}
                         >
                           Delete
                         </button>
