@@ -34,6 +34,8 @@ use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
 use App\Models\User;
 use App\Support\ActivityParticipationMetrics;
+use App\Support\ResidentMeritLeaderboard;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -132,6 +134,7 @@ Route::get('/staff/dashboard', function (Request $request) {
         ->groupBy('status')
         ->pluck('total', 'status')
         ->all();
+    $residentMerit = ResidentMeritLeaderboard::forCurrentResidents();
 
     return Inertia::render('Staff/Dashboard', [
         'metrics' => [
@@ -139,8 +142,8 @@ Route::get('/staff/dashboard', function (Request $request) {
             'pendingApplications' => $statusCounts['pending'] ?? 0,
             'approvedActivities' => $statusCounts['approved'] ?? 0,
             'participationRecords' => StudentParticipation::query()->count(),
-            'committeeRecords' => StudentCommitteePosition::query()->count(),
         ],
+        'topMeritStudents' => $residentMerit->take(5)->values(),
         'applicationStatusCounts' => [
             'draft' => $statusCounts['draft'] ?? 0,
             'pending' => $statusCounts['pending'] ?? 0,
@@ -154,6 +157,25 @@ Route::get('/staff/dashboard', function (Request $request) {
             ->withQueryString(),
     ]);
 })->name('staff.dashboard');
+
+Route::get('/staff/student-merit', function () {
+    $allStudents = ResidentMeritLeaderboard::forCurrentResidents();
+    $perPage = 30;
+    $currentPage = LengthAwarePaginator::resolveCurrentPage();
+
+    return Inertia::render('Staff/MeritLeaderboard', [
+        'students' => new LengthAwarePaginator(
+            $allStudents->forPage($currentPage, $perPage)->values(),
+            $allStudents->count(),
+            $perPage,
+            $currentPage,
+            [
+                'path' => LengthAwarePaginator::resolveCurrentPath(),
+                'query' => request()->query(),
+            ],
+        ),
+    ]);
+})->name('staff.student-merit.index');
 
 Route::get('/', function (Request $request) {
     if ($request->user()->role === 'admin') {
@@ -180,6 +202,8 @@ Route::patch('/activity-applications/{application}', [ActivityApplicationControl
     ->name('activity-applications.update');
 Route::get('/activity-applications/{application}/students', [ActivityApplicationController::class, 'students'])
     ->name('activity-applications.students');
+Route::post('/activity-applications/{application}/students', [ActivityApplicationController::class, 'storeStudent'])
+    ->name('activity-applications.students.store');
 Route::get('/activity-applications/{application}/students/csv', [ActivityApplicationController::class, 'studentsCsv'])
     ->name('activity-applications.students.csv');
 
@@ -319,12 +343,13 @@ Route::get('/admin/dashboard', function () {
             || ! $previous->semester_completed_at;
     })->count();
 
+    $activitySince = now()->subDays(3);
     $recentActivity = collect();
 
     DB::table('activity_logs')
         ->leftJoin('users', 'activity_logs.user_id', '=', 'users.id')
+        ->where('activity_logs.logged_at', '>=', $activitySince)
         ->orderByDesc('activity_logs.logged_at')
-        ->limit(5)
         ->get([
             'activity_logs.id',
             'activity_logs.action_type',
@@ -344,8 +369,8 @@ Route::get('/admin/dashboard', function () {
 
     AccountStatusHistory::query()
         ->with(['user:id,name,student_id', 'changedBy:id,name'])
+        ->where('effective_at', '>=', $activitySince)
         ->latest('effective_at')
-        ->limit(5)
         ->get()
         ->each(function (AccountStatusHistory $change) use ($recentActivity) {
                 $studentName = $change->user?->name ?? 'Student account';
@@ -360,8 +385,8 @@ Route::get('/admin/dashboard', function () {
 
     HostelAuditLog::query()
         ->with(['actor:id,name', 'bed.room.block'])
+        ->where('occurred_at', '>=', $activitySince)
         ->latest('occurred_at')
-        ->limit(5)
         ->get()
         ->each(function (HostelAuditLog $log) use ($recentActivity) {
                 $room = $log->bed?->room?->room_number;
@@ -378,7 +403,6 @@ Route::get('/admin/dashboard', function () {
     $recentActivity = $recentActivity
         ->filter(fn (array $activity) => $activity['date'] !== null)
         ->sortByDesc('date')
-        ->take(5)
         ->values();
 
     return Inertia::render('Admin/Dashboard', [

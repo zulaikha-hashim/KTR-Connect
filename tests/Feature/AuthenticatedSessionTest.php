@@ -6,9 +6,11 @@ use App\Models\User;
 use App\Models\AcademicSession;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
+use App\Models\ResidentialRecord;
 use App\Models\Student;
 use App\Models\StudentParticipation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -101,6 +103,98 @@ class AuthenticatedSessionTest extends TestCase
                 ->where('metrics.participationRecords', 1)
                 ->where('applicationStatusCounts.pending', 1)
                 ->has('recentApplications.data', 1));
+    }
+
+    public function test_staff_dashboard_ranks_current_residents_by_combined_merit_and_lists_all_residents(): void
+    {
+        $staff = User::factory()->create(['role' => 'staff']);
+        $session = AcademicSession::create([
+            'name' => 'Sem 1, 2026/2027',
+            'is_current' => true,
+        ]);
+        $timestamp = now();
+
+        foreach (range(1, 6) as $index) {
+            $studentId = sprintf('RES%03d', $index);
+            Student::query()->create([
+                'student_id' => $studentId,
+                'name' => "Resident {$index}",
+            ]);
+            ResidentialRecord::query()->create([
+                'student_id' => $studentId,
+                'academic_session' => '2026/2027',
+                'semester' => 1,
+                'residential_status' => 'resident',
+            ]);
+            DB::table('student_participations')->insert([
+                'academic_session_id' => $session->id,
+                'matric_number' => $studentId,
+                'student_name' => "Resident {$index}",
+                'activity_name' => "Activity {$index}",
+                'activity_date' => '2026-12-01',
+                'assigned_points' => (7 - $index) * 20,
+                'awarded_points' => 0,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ]);
+        }
+
+        DB::table('student_committee_positions')->insert([
+            'academic_session_id' => $session->id,
+            'matric_number' => 'RES001',
+            'student_name' => 'Resident 1',
+            'activity_name' => 'Committee activity',
+            'position' => 'AJK',
+            'activity_date' => '2026-12-02',
+            'assigned_points' => 5,
+            'awarded_points' => 10,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+
+        Student::query()->create([
+            'student_id' => 'FORMER001',
+            'name' => 'Former Resident',
+        ]);
+        ResidentialRecord::query()->create([
+            'student_id' => 'FORMER001',
+            'academic_session' => '2025/2026',
+            'semester' => 2,
+            'residential_status' => 'resident',
+        ]);
+        ResidentialRecord::query()->create([
+            'student_id' => 'FORMER001',
+            'academic_session' => '2026/2027',
+            'semester' => 1,
+            'residential_status' => 'non_resident',
+        ]);
+        DB::table('student_participations')->insert([
+            'academic_session_id' => $session->id,
+            'matric_number' => 'FORMER001',
+            'student_name' => 'Former Resident',
+            'activity_name' => 'Former resident activity',
+            'activity_date' => '2026-12-03',
+            'assigned_points' => 999,
+            'awarded_points' => 0,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+
+        $this->actingAs($staff)
+            ->get(route('staff.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('topMeritStudents', 5)
+                ->where('topMeritStudents.0.student_name', 'Resident 1')
+                ->where('topMeritStudents.0.total_merit', 135)
+                ->where('topMeritStudents.4.student_name', 'Resident 5'));
+
+        $this->actingAs($staff)
+            ->get(route('staff.student-merit.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Staff/MeritLeaderboard')
+                ->has('students.data', 6)
+                ->where('students.total', 6)
+                ->where('students.data.5.student_name', 'Resident 6'));
     }
 
     public function test_staff_dashboard_paginates_only_their_recent_applications(): void

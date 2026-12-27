@@ -39,6 +39,7 @@ export default function StaffDashboard({
   metrics = {},
   applicationStatusCounts = {},
   recentApplications = { data: [], links: [] },
+  topMeritStudents = [],
 }) {
   const totalApplications = Number(metrics.totalApplications || 0);
   const statusRows = Object.entries(statusDetails).map(([status, detail]) => ({
@@ -137,7 +138,7 @@ export default function StaffDashboard({
 
             <Link
               href="/"
-              className="mt-space-lg inline-flex items-center gap-1 font-label-lg text-label-lg text-primary hover:underline"
+              className="mt-space-lg inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-space-lg font-label-lg text-label-lg text-on-primary transition hover:bg-primary-container"
             >
               View and manage applications
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
@@ -145,36 +146,46 @@ export default function StaffDashboard({
           </section>
 
           <section className="rounded-2xl border border-surface-container bg-surface-container-lowest p-space-lg shadow-sm">
-            <div className="mb-space-lg">
-              <h2 className="font-headline-md text-headline-md text-on-surface">Student reach &amp; merit</h2>
-              <p className="mt-1 font-body-sm text-body-sm text-secondary">
-                Imported student activity records available to the staff team
-              </p>
+            <div className="mb-space-lg flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-headline-md text-headline-md text-on-surface">Top resident students by merit</h2>
+                <p className="mt-1 font-body-sm text-body-sm text-secondary">
+                  Combined assigned and awarded merit points
+                </p>
+              </div>
             </div>
 
-            <div className="grid gap-space-md sm:grid-cols-2">
-              <div className="rounded-xl bg-surface-container-low p-space-lg">
-                <span className="material-symbols-outlined text-primary" aria-hidden="true">groups</span>
-                <p className="mt-3 font-display-md text-display-md text-on-surface">
-                  {metrics.participationRecords || 0}
-                </p>
-                <p className="font-body-sm text-body-sm text-secondary">Student participation records</p>
-              </div>
-              <div className="rounded-xl bg-surface-container-low p-space-lg">
-                <span className="material-symbols-outlined text-primary" aria-hidden="true">workspace_premium</span>
-                <p className="mt-3 font-display-md text-display-md text-on-surface">
-                  {metrics.committeeRecords || 0}
-                </p>
-                <p className="font-body-sm text-body-sm text-secondary">Committee merit records</p>
-              </div>
-            </div>
+            {topMeritStudents.length ? (
+              <ol className="divide-y divide-surface-container">
+                {topMeritStudents.map((student, index) => (
+                  <li className="flex items-center justify-between gap-3 py-space-md" key={student.student_id}>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-container font-label-md text-label-md text-white">
+                        {index + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-label-md text-label-md text-on-surface">{student.student_name}</p>
+                        <p className="font-body-sm text-body-sm text-secondary">{student.student_id}</p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-label-md text-label-md text-primary">
+                      {Number(student.total_merit || 0).toLocaleString()} pts
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="py-space-lg text-center font-body-sm text-body-sm text-secondary">
+                No current resident students are available.
+              </p>
+            )}
 
             <Link
-              href="/staff/participation-records"
+              href="/staff/student-merit"
               className="mt-space-lg inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-space-lg font-label-lg text-label-lg text-on-primary transition hover:bg-primary-container"
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">table_view</span>
-              Open participant records
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">leaderboard</span>
+              View all resident student merit
             </Link>
           </section>
         </div>

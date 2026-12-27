@@ -226,9 +226,9 @@ export default function AdminDashboard({
           <section className="overflow-hidden rounded-2xl border border-surface-container bg-surface-container-lowest shadow-sm">
             <div className="border-b border-surface-container p-space-lg">
               <h2 className="font-headline-md text-headline-md text-on-surface">Recent system activity</h2>
-              <p className="mt-1 font-body-sm text-body-sm text-secondary">Recorded account, residential, and hostel events</p>
+              <p className="mt-1 font-body-sm text-body-sm text-secondary">Recorded account, residential, and hostel events from the last 3 days</p>
             </div>
-            <ul className="divide-y divide-surface-container">
+            <ul className="max-h-56 overflow-y-auto divide-y divide-surface-container" aria-label="Recent system activity from the last 3 days">
               {recentActivity.length ? recentActivity.map((activity) => (
                 <li className="flex items-start gap-3 px-space-lg py-space-md" key={activity.id}>
                   <span className="material-symbols-outlined rounded-lg bg-surface-container-low p-2 text-primary" aria-hidden="true">{activity.icon}</span>
@@ -241,7 +241,7 @@ export default function AdminDashboard({
                 </li>
               )) : (
                 <li className="px-space-lg py-space-xl text-center font-body-sm text-body-sm text-secondary">
-                  No activity has been recorded yet.
+                  No activity has been recorded in the last 3 days.
                 </li>
               )}
             </ul>
