@@ -636,7 +636,7 @@ Route::get(
 
 });
 
-Route::middleware(['auth', 'role:admin'])->group(function () {
+Route::middleware(['auth', 'role:admin,staff'])->group(function () {
 
     // =====================================================
     //                  MERIT TYPE MANAGEMENT

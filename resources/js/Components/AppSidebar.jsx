@@ -15,12 +15,12 @@ const sharedNavigation = [
     items: [
       { label: 'Dashboard', icon: 'space_dashboard', path: 'staff-dashboard', href: '/staff/dashboard' },
       { label: 'Manage Activities & Paperwork', icon: 'post_add', path: 'manage-activities-and-proposals', href: '/' },
-      { label: 'Record Participation (Excel)', icon: 'table_view', path: 'participation-records', href: '/staff/participation-records' },
-      { label: 'Live Attendance Tracking', icon: 'fact_check', path: 'live-attendance', href: '/staff/live-attendance' },
-      { label: 'Generate Merit Report', icon: 'assessment', path: 'merit-report', href: '/staff/merit-report' },
+      { label: 'Record Participation (CSV/Excel)', icon: 'table_view', path: 'participation-records', href: '/staff/participation-records' },
+      { label: 'Merit Management', icon: 'military_tech', path: 'staff-merit-management', href: '/admin/master-data/merit' },
       { label: 'Upload Student Data (CSV)', icon: 'upload_file', path: 'upload-student-data', href: '/admin/students/upload', status: 'archived' },
+      { label: 'Merit Status Reports', icon: 'summarize', path: 'staff-merit-analytics-reports', href: '#' },
     ],
-  },
+},
   {
     title: 'Collegiate Administration',
     items: [
@@ -36,7 +36,7 @@ const sharedNavigation = [
     title: 'Master Data Management',
     items: [
       { label: 'Roles Management', icon: 'badge', path: 'roles-management', href: '/admin/master-data/roles' },
-      { label: 'Merit Management', icon: 'military_tech', path: 'merit-management', href: '/admin/master-data/merit' },
+      { label: 'Merit Management', icon: 'military_tech', path: 'staff-merit-management', href: '/admin/master-data/merit' },
       { label: 'Status Management', icon: 'toggle_on', path: 'status-management', href: '#' },
     ],
   },
@@ -65,6 +65,7 @@ const restrictedPathsByRole = {
 
 function itemIsAllowedForRole(item, role) {
   if (typeof item.href !== 'string' || !item.href.startsWith('/')) return true;
+  if (role === 'staff' && item.href === '/admin/master-data/merit') return true;
 
   return !(restrictedPathsByRole[role] || []).some((prefix) =>
     item.href === prefix ||

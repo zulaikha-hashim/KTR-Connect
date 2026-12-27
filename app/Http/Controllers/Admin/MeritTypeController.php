@@ -36,8 +36,10 @@ class MeritTypeController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'code' => 'required|string|max:50|unique:merit_types,code,' . $meritType->id,
+            'code' => 'required|string|max:50',
             'badge_color' => 'required|in:red,blue',
+            'points' => 'required|integer|min:1',
+            'awarded_points' => 'nullable|integer|min:0',
         ]);
 
         $validated['code'] = strtoupper(trim($validated['code']));

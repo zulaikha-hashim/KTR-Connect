@@ -9,12 +9,13 @@ class MeritType extends Model
 {
     use HasFactory;
 
-    protected $fillable = [
-        'name',
-        'code',
-        'points',
-        'badge_color',
-    ];
+   protected $fillable = [
+    'name',
+    'code',
+    'points',
+    'awarded_points',
+    'badge_color',
+];
 
     protected $casts = [
         'points' => 'integer',

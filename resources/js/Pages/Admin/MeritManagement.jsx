@@ -29,7 +29,7 @@ const adminNavigation = [
             {
                 label: 'Roles Management',
                 icon: 'badge',
-                href: '#',
+                href: '/admin/master-data/roles',
             },
             {
                 label: 'Status Management',
@@ -57,7 +57,7 @@ export default function MeritManagement({ meritTypes = [] }) {
     const [deletingItem, setDeletingItem] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [toast, setToast] = useState('');
-    const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
 
     const {
         data,
@@ -73,8 +73,9 @@ export default function MeritManagement({ meritTypes = [] }) {
     } = useForm({
         name: '',
         code: '',
-        points: 2,
-        badge_color: 'blue',
+        points: 3,
+        awarded_points: 0,
+        badge_color: 'red',
     });
 
     const showToast = (message) => {
@@ -90,6 +91,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                 item.name.toLowerCase().includes(q) ||
                 item.code.toLowerCase().includes(q) ||
                 String(item.points).includes(q) ||
+                String(item.awarded_points ?? 0).includes(q) ||
                 item.badge_color.toLowerCase().includes(q)
         );
     }, [meritTypes, searchQuery]);
@@ -98,7 +100,7 @@ export default function MeritManagement({ meritTypes = [] }) {
         setData((prev) => ({
             ...prev,
             badge_color: color,
-            points: color === 'blue' ? 2 : 1,
+            points: color === 'red' ? 3 : 1,
         }));
     };
 
@@ -109,6 +111,7 @@ export default function MeritManagement({ meritTypes = [] }) {
             name: item.name,
             code: item.code,
             points: item.points,
+            awarded_points: item.awarded_points ?? 0,
             badge_color: item.badge_color || 'red',
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -126,7 +129,8 @@ export default function MeritManagement({ meritTypes = [] }) {
         transform((current) => ({
             ...current,
             code: current.code.trim().toUpperCase(),
-            points: parseInt(current.points, 10) || 1,
+            points: parseInt(current.points, 10) || (current.badge_color === 'red' ? 3 : 1),
+            awarded_points: parseInt(current.awarded_points, 10) || 0,
         }));
 
         if (editingItem) {
@@ -183,7 +187,8 @@ export default function MeritManagement({ meritTypes = [] }) {
                     </p>
                     <h1 className="text-2xl font-bold text-slate-900 mt-1">Merit Management</h1>
                     <p className="text-sm text-slate-600 mt-0.5">
-                        Create, update, and manage student merit types (Red = 2 Points, Blue = 1 Point).
+                        Create, update, and manage student merit types (Red = 3 Points, Blue = 1 Point)
+                        with editable bonus awarded points.
                     </p>
                 </div>
 
@@ -204,7 +209,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                     </div>
                 )}
 
-                {/* TOP SECTION: Direct Input Form (Atas Form) */}
+                {/* TOP SECTION: Direct Input Form */}
                 <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
                     <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
                         <div>
@@ -214,7 +219,8 @@ export default function MeritManagement({ meritTypes = [] }) {
                                     : 'Add New Merit Type'}
                             </h2>
                             <p className="text-xs text-slate-500 mt-0.5">
-                                Enter the merit name, merit code, badge color, and merit points awarded.
+                                Enter the merit name, merit code, badge color, assigned points, and
+                                editable bonus awarded points.
                             </p>
                         </div>
                         {editingItem && (
@@ -225,7 +231,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-4">
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
                             {/* Merit Name */}
                             <div>
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -272,18 +278,18 @@ export default function MeritManagement({ meritTypes = [] }) {
                                     onChange={(e) => handleColorChange(e.target.value)}
                                     className="w-full h-10 px-3 rounded-lg bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-[#8a1538]"
                                 >
-                                    <option value="blue">Blue (2 Points - Committee)</option>
-                                    <option value="red">Red (1 Point - Participant)</option>
+                                    <option value="red">Red (3 Points)</option>
+                                    <option value="blue">Blue (1 Point)</option>
                                 </select>
                                 {errors.badge_color && (
                                     <p className="text-xs text-red-600 mt-1">{errors.badge_color}</p>
                                 )}
                             </div>
 
-                            {/* Points */}
+                            {/* Assigned Points (Fixed Default) */}
                             <div>
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Merit Points <span className="text-red-600">*</span>
+                                    Assigned Points <span className="text-red-600">*</span>
                                 </label>
                                 <input
                                     type="number"
@@ -291,9 +297,33 @@ export default function MeritManagement({ meritTypes = [] }) {
                                     max="50"
                                     value={data.points}
                                     readOnly
-                                    className="w-full h-10 px-3 rounded-lg bg-slate-50 border border-slate-200 font-mono text-sm font-semibold text-slate-900 focus:outline-none focus:bg-white focus:border-[#8a1538]"
+                                    className="w-full h-10 px-3 rounded-lg bg-slate-100 border border-slate-200 font-mono text-sm font-semibold text-slate-700 focus:outline-none cursor-not-allowed"
                                     required
                                 />
+                                {errors.points && (
+                                    <p className="text-xs text-red-600 mt-1">{errors.points}</p>
+                                )}
+                            </div>
+
+                            {/* Awarded Points (Bonus / Editable) */}
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Awarded Points (Bonus)
+                                </label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="50"
+                                    value={data.awarded_points}
+                                    onChange={(e) => setData('awarded_points', e.target.value)}
+                                    placeholder="0"
+                                    className="w-full h-10 px-3 rounded-lg bg-slate-50 border border-slate-200 font-mono text-sm font-semibold text-slate-900 focus:outline-none focus:bg-white focus:border-[#8a1538]"
+                                />
+                                {errors.awarded_points && (
+                                    <p className="text-xs text-red-600 mt-1">
+                                        {errors.awarded_points}
+                                    </p>
+                                )}
                             </div>
                         </div>
 
@@ -318,7 +348,7 @@ export default function MeritManagement({ meritTypes = [] }) {
                     </form>
                 </div>
 
-                {/* BOTTOM SECTION: DataTable (Bawah Table) */}
+                {/* BOTTOM SECTION: DataTable */}
                 <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
                     <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100">
                         <div>
@@ -351,7 +381,8 @@ export default function MeritManagement({ meritTypes = [] }) {
                                     <th className="py-3 px-4">Merit Code</th>
                                     <th className="py-3 px-4">Merit Name</th>
                                     <th className="py-3 px-4">Badge Color</th>
-                                    <th className="py-3 px-4">Merit Points Awarded</th>
+                                    <th className="py-3 px-4">Assigned Points</th>
+                                    <th className="py-3 px-4">Awarded Points (Bonus)</th>
                                     <th className="py-3 px-4 text-right">Actions</th>
                                 </tr>
                             </thead>
@@ -359,16 +390,17 @@ export default function MeritManagement({ meritTypes = [] }) {
                                 {filteredMeritTypes.length === 0 ? (
                                     <tr>
                                         <td
-                                            colSpan="6"
+                                            colSpan="7"
                                             className="py-10 px-4 text-center text-xs text-slate-500"
                                         >
-                                            No merit types found. Use the form above to add Red (2 points)
+                                            No merit types found. Use the form above to add Red (3 points)
                                             or Blue (1 point).
                                         </td>
                                     </tr>
                                 ) : (
                                     filteredMeritTypes.map((item, idx) => {
                                         const isRed = item.badge_color === 'red';
+                                        const bonus = item.awarded_points ?? 0;
                                         return (
                                             <tr
                                                 key={item.id}
@@ -407,6 +439,11 @@ export default function MeritManagement({ meritTypes = [] }) {
                                                     >
                                                         {item.points}{' '}
                                                         {item.points === 1 ? 'Point' : 'Points'}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3.5 px-4">
+                                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                        +{bonus} {bonus === 1 ? 'Point' : 'Points'}
                                                     </span>
                                                 </td>
                                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -486,10 +523,19 @@ export default function MeritManagement({ meritTypes = [] }) {
                                 </span>
                             </div>
                             <div className="flex justify-between py-1.5 border-b border-slate-100">
-                                <span className="text-slate-500 font-semibold">Points Awarded</span>
+                                <span className="text-slate-500 font-semibold">Assigned Points</span>
                                 <span className="text-slate-900 font-bold">
                                     {viewingItem.points}{' '}
                                     {viewingItem.points === 1 ? 'Point' : 'Points'}
+                                </span>
+                            </div>
+                            <div className="flex justify-between py-1.5 border-b border-slate-100">
+                                <span className="text-slate-500 font-semibold">
+                                    Awarded Points (Bonus)
+                                </span>
+                                <span className="text-emerald-700 font-bold">
+                                    +{viewingItem.awarded_points ?? 0}{' '}
+                                    {(viewingItem.awarded_points ?? 0) === 1 ? 'Point' : 'Points'}
                                 </span>
                             </div>
                         </div>
