@@ -41,15 +41,17 @@ return new class extends Migration
             }
 
             // Create the unique index only if it does not exist.
+            $indexName = "{$name}_activity_matric_unique";
+
             if (!Schema::hasIndex(
                 $name,
                 ['activity_application_id', 'matric_number'],
                 'unique'
             )) {
-                Schema::table($name, function (Blueprint $table) {
+                Schema::table($name, function (Blueprint $table) use ($indexName) {
                     $table->unique(
                         ['activity_application_id', 'matric_number'],
-                        'staff_activity_matric_unique'
+                        $indexName
                     );
                 });
             }

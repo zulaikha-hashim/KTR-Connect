@@ -65,7 +65,6 @@ const restrictedPathsByRole = {
 
 function itemIsAllowedForRole(item, role) {
   if (typeof item.href !== 'string' || !item.href.startsWith('/')) return true;
-  if (role === 'staff' && item.href === '/admin/master-data/merit') return true;
 
   return !(restrictedPathsByRole[role] || []).some((prefix) =>
     item.href === prefix ||
