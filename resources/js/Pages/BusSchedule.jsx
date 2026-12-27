@@ -2,38 +2,10 @@ import { useRef, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import AppLayout from '../Components/AppLayout';
 
-const navigationSections = [
-  {
-    title: 'Collegiate Administration',
-    items: [
-      {
-        label: 'Activity Review & Approvals',
-        icon: 'fact_check',
-        path: 'activity-reviews-and-approvals',
-        href: '/admin',
-      },
-      {
-        label: 'PIC Directory Management',
-        icon: 'contacts',
-        path: 'pic-directory-management',
-        href: '/admin/pic-directory',
-      },
-      {
-        label: 'Upload / Update Bus Schedule',
-        icon: 'upload_file',
-        path: 'bus-schedule',
-        href: '/admin/bus-schedule',
-        active: true,
-      },
-    ],
-  },
-];
+const base = '/admin/bus-schedule';
+const input = 'w-full rounded-lg border border-surface-container bg-surface-container-low p-3';
+const button = 'rounded-lg bg-primary px-4 py-2 font-semibold text-on-primary disabled:opacity-50';
 
-const roles = [{ label: 'Admin: En. Razak', active: true }];
-const profile = {
-  name: 'En. Razak',
-  description: 'Collegiate Administrator',
-};
 const MAX_SIZE = 10 * 1024 * 1024;
 
 function Icon({ children }) {
@@ -70,7 +42,7 @@ export default function BusSchedule({
     clearErrors();
     if (fileInputRef.current) fileInputRef.current.value = '';
 
-    router.get('/admin/bus-schedule', { session: sessionId }, {
+    router.get(base, { session: sessionId }, {
       preserveScroll: true,
       preserveState: false,
     });
@@ -111,7 +83,7 @@ export default function BusSchedule({
       ...form,
       academic_session_id: String(chosenSession.id),
     }));
-    post('/admin/bus-schedule', {
+    post(base, {
       forceFormData: true,
       preserveScroll: true,
       onSuccess: () => {
@@ -125,20 +97,16 @@ export default function BusSchedule({
 
   return (
     <AppLayout
-      navigationSections={navigationSections}
-      roles={roles}
-      profile={profile}
       sessionLabel={`Academic Session: ${chosenSession?.name ?? 'Not selected'}`}
     >
       <div className="mx-auto w-full max-w-[1400px] pb-space-xl">
         <header className="border-b border-surface-container py-space-lg">
-          <p className="font-label-sm font-semibold uppercase tracking-wider text-primary">
-            Residential Collegiate Administration
-          </p>
-          <h1 className="mt-2 font-headline-lg font-bold text-on-surface">
+          
+          <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">
             Upload / Update Bus Schedule
           </h1>
-          <p className="mt-2 text-on-surface-variant">
+
+          <p className="mt-1 font-body-md text-body-md text-secondary">
             Manage the official KTR bus schedule PDF by academic session.
           </p>
         </header>
@@ -159,7 +127,7 @@ export default function BusSchedule({
             value={String(selectedSession)}
             onChange={handleSessionChange}
             disabled={processing}
-            className="w-full rounded-lg border border-surface-container bg-surface-container-low p-3 text-on-surface md:max-w-md"
+            className={`${input} text-on-surface md:max-w-md`}
           >
             {sessions.length === 0 && <option value="">No sessions available</option>}
             {sessions.map((session) => (
