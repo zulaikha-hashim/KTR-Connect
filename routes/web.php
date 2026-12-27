@@ -6,6 +6,8 @@ use App\Http\Controllers\Admin\ResidentialRecordSyncLogController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\ChatbotInfoController;
+use App\Http\Controllers\Admin\FellowDutyManagementController;
+use App\Http\Controllers\StudentDutyRosterController;
 use App\Http\Controllers\Admin\StudentParticipationUploadController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
 use App\Http\Controllers\Admin\Hostel\HostelAvailabilityController;
@@ -33,6 +35,8 @@ use App\Models\PicDirectory;
 use App\Models\ResidentialRecord;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
+use App\Support\ActivityStudentReachMetrics;
+use App\Support\StudentDutyRosterData;
 use App\Models\User;
 use App\Support\ActivityParticipationMetrics;
 use App\Support\ResidentMeritLeaderboard;
@@ -70,6 +74,14 @@ Route::get('/student/dashboard', function (Request $request) {
             ->orderByDesc('id')
             ->get([
                 'id',
+                'activity_name',
+                'organization',
+                'start_at',
+                'venue',
+                'merit_tier',
+                'google_sheet_url',
+            ]),
+        'currentDuty' => app(StudentDutyRosterData::class)->currentAssignment(),
                 'activity_application_id',
                 'academic_year',
                 'semester',
@@ -96,6 +108,10 @@ Route::get('/student/dashboard', function (Request $request) {
         'studentName' => $request->user()->name,
     ]);
 })->middleware(['auth', 'role:student'])->name('student.dashboard');
+
+Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
+    ->middleware(['auth', 'role:student'])
+    ->name('student.duty-roster');
 
 Route::get('/student/merit', function (Request $request) {
     $participations = ActivityParticipation::query()
@@ -719,6 +735,15 @@ Route::delete(
     '/admin/pic-directory/{picDirectory}',
     [PicDirectoryController::class, 'destroy']
 )->name('admin.pic-directory.destroy');
+
+Route::get('/admin/fellow-duty', [FellowDutyManagementController::class, 'index'])
+    ->name('admin.fellow-duty.index');
+Route::post('/admin/fellow-duty', [FellowDutyManagementController::class, 'store'])
+    ->name('admin.fellow-duty.store');
+Route::put('/admin/fellow-duty/{fellowDutyRoster}', [FellowDutyManagementController::class, 'update'])
+    ->name('admin.fellow-duty.update');
+Route::delete('/admin/fellow-duty/{fellowDutyRoster}', [FellowDutyManagementController::class, 'destroy'])
+    ->name('admin.fellow-duty.destroy');
 
 // =====================================================
 // CHATBOT MANAGEMENT
