@@ -686,7 +686,7 @@ export default function UploadStudentName({
                 Search for an approved activity to view its student records and edit any missing or inaccurate details.
               </p>
               <p className="mt-1 font-body-sm text-body-sm font-semibold text-primary">
-                To view an activity’s saved list, go to Manage Activities &amp; Paperwork, open the application’s View section, and select List of Students.
+                To view an activity’s saved list, go to Manage Activities &amp; Approval Letters, open the application’s View section, and select List of Students.
               </p>
             </div>
             <div className="w-full space-y-space-xs lg:max-w-sm">

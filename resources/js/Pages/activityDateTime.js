@@ -32,3 +32,15 @@ export function formatActivityDateTime(
     timeZone: 'UTC',
   }).format(date);
 }
+
+export function formatActivityDateRange(
+  start,
+  end,
+  fallback = 'Not scheduled',
+) {
+  const formattedStart = start ? formatActivityDateTime(start, '') : '';
+  const formattedEnd = end ? formatActivityDateTime(end, '') : '';
+
+  if (formattedStart && formattedEnd) return `${formattedStart} – ${formattedEnd}`;
+  return formattedStart || formattedEnd || fallback;
+}

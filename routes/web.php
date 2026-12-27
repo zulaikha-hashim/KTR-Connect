@@ -186,13 +186,33 @@ Route::get('/', function (Request $request) {
     return Inertia::render('ActivityApplication', [
         'applications' => ActivityApplication::query()
             ->when($request->user(), fn ($query, $user) => $query->where('felo_id', $user->getAuthIdentifier()))
+            ->with('paperworkDocuments')
             ->withCount('paperworkDocuments')
             ->latest()
             ->get()
-            ->each(fn (ActivityApplication $application) => $application->setAttribute(
-                'paperwork_document_count',
-                $application->paperwork_documents_count + ($application->proposal_document_path ? 1 : 0),
-            )),
+            ->each(function (ActivityApplication $application) {
+                $files = $application->paperworkDocuments
+                    ->map(fn ($document) => [
+                        'name' => $document->original_name,
+                        'url' => route('activity-applications.document-file', [
+                            'application' => $application->id,
+                            'document' => $document->id,
+                        ]),
+                    ]);
+
+                if ($application->proposal_document_path) {
+                    $files->prepend([
+                        'name' => basename($application->proposal_document_path),
+                        'url' => route('activity-applications.document', $application),
+                    ]);
+                }
+
+                $application->setAttribute('paperwork_files', $files->values());
+                $application->setAttribute(
+                    'paperwork_document_count',
+                    $application->paperwork_documents_count + ($application->proposal_document_path ? 1 : 0),
+                );
+            }),
     ]);
 })->name('staff');
 
@@ -201,6 +221,13 @@ Route::post('/activity-applications', [ActivityApplicationController::class, 'st
 
 Route::patch('/activity-applications/{application}', [ActivityApplicationController::class, 'update'])
     ->name('activity-applications.update');
+Route::get('/activity-applications/{application}/document', [ActivityApplicationController::class, 'staffDocument'])
+    ->name('activity-applications.document');
+Route::get(
+    '/activity-applications/{application}/documents/{document}',
+    [ActivityApplicationController::class, 'staffDocumentFile'],
+)->whereNumber('document')
+    ->name('activity-applications.document-file');
 Route::get('/activity-applications/{application}/students', [ActivityApplicationController::class, 'students'])
     ->name('activity-applications.students');
 Route::post('/activity-applications/{application}/students', [ActivityApplicationController::class, 'storeStudent'])

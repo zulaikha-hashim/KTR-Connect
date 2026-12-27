@@ -45,7 +45,7 @@ class ActivityApplicationController extends Controller
             $path = $document->store('activity-proposals', 'local');
 
             if ($path === false) {
-                throw new RuntimeException('The paperwork document could not be stored.');
+                throw new RuntimeException('The approval letter document could not be stored.');
             }
 
             $application->update(['proposal_document_path' => $path]);
@@ -92,7 +92,7 @@ class ActivityApplicationController extends Controller
             ) {
                 if (!Storage::disk('local')->delete($application->proposal_document_path)) {
                     Storage::disk('local')->delete($path);
-                    throw new RuntimeException('The existing paperwork document could not be replaced.');
+                    throw new RuntimeException('The existing approval letter could not be replaced.');
                 }
             }
 
@@ -215,6 +215,8 @@ class ActivityApplicationController extends Controller
     public function students(Request $request, ActivityApplication $application): Response
     {
         $this->authorizeOwner($request, $application);
+        abort_unless($application->status === 'approved', 403);
+
         $validated = $request->validate([
             'role' => ['nullable', Rule::in(self::PARTICIPATION_ROLES)],
         ]);
@@ -337,9 +339,45 @@ class ActivityApplicationController extends Controller
         return null;
     }
 
+    public function staffDocument(Request $request, ActivityApplication $application): StreamedResponse
+    {
+        $this->authorizeOwner($request, $application);
+        abort_unless(
+            $application->proposal_document_path
+                && Storage::disk('local')->exists($application->proposal_document_path),
+            404,
+        );
+
+        return Storage::disk('local')->response(
+            $application->proposal_document_path,
+            basename($application->proposal_document_path),
+            ['Content-Type' => 'application/pdf'],
+            'inline',
+        );
+    }
+
+    public function staffDocumentFile(
+        Request $request,
+        ActivityApplication $application,
+        ActivityApplicationDocument $document,
+    ): StreamedResponse {
+        $this->authorizeOwner($request, $application);
+        abort_unless($document->activity_application_id === $application->id, 404);
+        abort_unless(Storage::disk('local')->exists($document->file_path), 404);
+
+        return Storage::disk('local')->response(
+            $document->file_path,
+            $document->original_name,
+            ['Content-Type' => 'application/pdf'],
+            'inline',
+        );
+    }
+
     public function studentsCsv(Request $request, ActivityApplication $application): StreamedResponse
     {
         $this->authorizeOwner($request, $application);
+        abort_unless($application->status === 'approved', 403);
+
         $validated = $request->validate([
             'role' => ['nullable', Rule::in(self::PARTICIPATION_ROLES)],
         ]);
@@ -540,7 +578,7 @@ class ActivityApplicationController extends Controller
 
         if ($existingCount + $newDocumentCount - ($replacingLegacyDocument ? 1 : 0) > 3) {
             throw ValidationException::withMessages([
-                'proposal_documents' => 'An application can have a maximum of 3 paperwork PDF files.',
+                'proposal_documents' => 'An application can have a maximum of 3 approval letter PDF files.',
             ]);
         }
     }
@@ -551,7 +589,7 @@ class ActivityApplicationController extends Controller
             $path = $document->store('activity-proposals', 'local');
 
             if ($path === false) {
-                throw new RuntimeException('A paperwork document could not be stored.');
+                throw new RuntimeException('An approval letter could not be stored.');
             }
 
             $application->paperworkDocuments()->create([

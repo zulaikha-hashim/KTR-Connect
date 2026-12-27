@@ -293,6 +293,27 @@ class ActivityApplicationTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_student_list_and_csv_are_unavailable_before_application_approval(): void
+    {
+        $felo = User::factory()->create(['role' => 'staff']);
+
+        foreach (['pending', 'rejected', 'draft'] as $status) {
+            $application = ActivityApplication::create([
+                'felo_id' => $felo->id,
+                'activity_name' => ucfirst($status) . ' Activity',
+                'status' => $status,
+            ]);
+
+            $this->actingAs($felo)
+                ->get(route('activity-applications.students', $application))
+                ->assertForbidden();
+
+            $this->actingAs($felo)
+                ->get(route('activity-applications.students.csv', $application))
+                ->assertForbidden();
+        }
+    }
+
     public function test_felo_can_download_csv_for_all_students_in_their_activity(): void
     {
         $felo = User::factory()->create();
@@ -340,6 +361,47 @@ class ActivityApplicationTest extends TestCase
 
         $this->actingAs(User::factory()->create())
             ->get("/activity-applications/{$application->id}/students/csv")
+            ->assertForbidden();
+    }
+
+    public function test_felo_can_view_uploaded_paperwork_from_application_details(): void
+    {
+        Storage::fake('local');
+        $felo = User::factory()->create(['role' => 'staff']);
+        $application = ActivityApplication::create([
+            'felo_id' => $felo->id,
+            'activity_name' => 'Paperwork Activity',
+            'status' => 'pending',
+        ]);
+        Storage::disk('local')->put('activity-proposals/proposal.pdf', '%PDF-1.4 proposal');
+        Storage::disk('local')->put('activity-proposals/supporting.pdf', '%PDF-1.4 supporting');
+        $application->update(['proposal_document_path' => 'activity-proposals/proposal.pdf']);
+        $application->paperworkDocuments()->create([
+            'original_name' => 'supporting.pdf',
+            'file_path' => 'activity-proposals/supporting.pdf',
+        ]);
+
+        $this->actingAs($felo)
+            ->get('/')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('applications.0.paperwork_document_count', 2)
+                ->has('applications.0.paperwork_files', 2)
+                ->where('applications.0.paperwork_files.0.name', 'proposal.pdf')
+                ->where('applications.0.paperwork_files.1.name', 'supporting.pdf'));
+
+        foreach ([
+            route('activity-applications.document', $application),
+            route('activity-applications.document-file', [
+                'application' => $application->id,
+                'document' => $application->paperworkDocuments()->first()->id,
+            ]),
+        ] as $url) {
+            $response = $this->get($url)->assertOk();
+            $this->assertStringContainsString('inline', $response->headers->get('content-disposition'));
+        }
+
+        $this->actingAs(User::factory()->create(['role' => 'staff']))
+            ->get(route('activity-applications.document', $application))
             ->assertForbidden();
     }
 
