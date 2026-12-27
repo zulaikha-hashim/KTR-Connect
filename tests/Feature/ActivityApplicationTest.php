@@ -162,8 +162,10 @@ class ActivityApplicationTest extends TestCase
         $response
             ->assertOk()
             ->assertDownload('my-activity-students.csv');
-        $this->assertStringContainsString('Participant Student', $response->streamedContent());
-        $this->assertStringContainsString('MT Student', $response->streamedContent());
+        $csv = $response->streamedContent();
+        $this->assertStringContainsString('Participant Student', $csv);
+        $this->assertStringContainsString('MT Student', $csv);
+        $this->assertStringNotContainsString('Current College', $csv);
     }
 
     public function test_felo_cannot_download_another_felos_student_csv(): void
@@ -240,14 +242,24 @@ class ActivityApplicationTest extends TestCase
             'residential_status' => 'resident',
             'confirmed_at' => now(),
         ]);
+        $syncTimestamp = now()->startOfSecond();
         DB::table('sync_logs')->insert([
             'source' => 'admin_residential_record_entry',
-            'started_at' => now(),
-            'completed_at' => now(),
+            'started_at' => $syncTimestamp,
+            'completed_at' => $syncTimestamp,
             'result_counts' => json_encode(['received' => 1, 'created' => 1, 'updated' => 0]),
             'status' => 'completed',
-            'created_at' => now(),
-            'updated_at' => now(),
+            'created_at' => $syncTimestamp,
+            'updated_at' => $syncTimestamp,
+        ]);
+        DB::table('sync_logs')->insert([
+            'source' => 'admin_residential_record_entry',
+            'started_at' => $syncTimestamp->copy()->addMinutes(10),
+            'completed_at' => $syncTimestamp->copy()->addMinutes(10),
+            'result_counts' => json_encode(['received' => 99, 'created' => 99, 'updated' => 0]),
+            'status' => 'completed',
+            'created_at' => $syncTimestamp->copy()->subMinute(),
+            'updated_at' => $syncTimestamp->copy()->subMinute(),
         ]);
         DB::table('activity_logs')->insert([
             'user_id' => $this->admin->id,
@@ -271,9 +283,69 @@ class ActivityApplicationTest extends TestCase
             ->where('metrics.residentialRecords', 1)
             ->where('metrics.newResidents', 1)
             ->where('statusCounts.pending', 0)
-            ->where('studentReach.ktr.registrations', 0)
+            ->where('studentParticipationSummary.registrations', 0)
             ->where('recentActivity.0.action', 'Received resident residential record for KTR-DASH-001.')
-            ->where('residentialSyncLog.0.result_counts.received', 1));
+            ->has('residentialSyncLog', 1)
+            ->where('residentialSyncLog.0.result_counts.received', 1)
+            ->where('residentialSyncLog.0.completed_at', $syncTimestamp->toIso8601String())
+            ->where('metrics.latestResidentialSyncAt', $syncTimestamp->toIso8601String()));
+    }
+
+    public function test_admin_can_browse_paginated_residential_sync_history_by_creation_time(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $baseTime = now()->startOfSecond();
+
+        foreach (range(1, 21) as $index) {
+            $createdAt = $baseTime->copy()->addSeconds($index);
+            DB::table('sync_logs')->insert([
+                'source' => 'admin_residential_record_entry',
+                'started_at' => $baseTime->copy()->subMinutes($index),
+                'completed_at' => $baseTime->copy()->subMinutes($index),
+                'result_counts' => json_encode(['received' => $index]),
+                'status' => 'completed',
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->get(route('admin.residential-sync-logs.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/ResidentialSyncLogs')
+                ->has('logs.data', 20)
+                ->where('logs.total', 21)
+                ->where('logs.data.0.result_counts.received', 21));
+
+        $this->actingAs($admin)
+            ->get(route('admin.residential-sync-logs.index', ['page' => 2]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('logs.data', 1)
+                ->where('logs.current_page', 2)
+                ->where('logs.data.0.result_counts.received', 1));
+    }
+
+    public function test_admin_dashboard_limits_recent_system_activity_to_five_latest_entries(): void
+    {
+        $baseTime = now()->startOfSecond();
+
+        foreach (range(1, 7) as $index) {
+            $loggedAt = $baseTime->copy()->addSeconds($index);
+            DB::table('activity_logs')->insert([
+                'action_type' => 'test_activity',
+                'description' => "Activity {$index}",
+                'logged_at' => $loggedAt,
+                'created_at' => $loggedAt,
+                'updated_at' => $loggedAt,
+            ]);
+        }
+
+        $this->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('recentActivity', 5)
+                ->where('recentActivity.0.action', 'Activity 7')
+                ->where('recentActivity.4.action', 'Activity 3'));
     }
 
     public function test_admin_dashboard_counts_staff_accounts_by_status(): void

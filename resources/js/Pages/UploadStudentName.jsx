@@ -19,7 +19,6 @@ const requiredStudentFields = [
 const studentRoles = ['MT', 'Volunteers', 'Participant', 'Crew'];
 const editableStudentFields = [
   ...requiredStudentFields,
-  ['current_college', 'Current College'],
   ['gender', 'Gender'],
   ['role', 'Role'],
 ];
@@ -32,7 +31,6 @@ const emptyStudent = {
   ic_number: '',
   phone_number: '',
   faculty: '',
-  current_college: '',
   role: '',
   student_email: '',
   additional_data: '{}',
@@ -245,7 +243,6 @@ export default function UploadStudentName({
       ic_number: student.ic_number ?? '',
       phone_number: student.phone_number ?? '',
       faculty: student.faculty ?? '',
-      current_college: student.current_college ?? '',
       role: student.role ?? '',
       student_email: student.student_email ?? '',
       additional_data: JSON.stringify(student.additional_data ?? {}, null, 2),
@@ -430,7 +427,7 @@ export default function UploadStudentName({
                     </p>
                   </div>
                   <a
-                    href="data:text/csv;charset=utf-8,student_id%2Cname%2Cgender%2Cic_number%2Cphone_number%2Cfaculty%2Ccurrent_college%2Cemail%2Cprogram%0AA23CS0001%2CSample%20Student%2CFemale%2C000000-00-0000%2C0123456789%2CFaculty%20of%20Computing%2CKolej%20Tun%20Razak%2Cstudent%40example.edu%2CComputer%20Science%0A"
+                    href="data:text/csv;charset=utf-8,student_id%2Cname%2Cgender%2Cic_number%2Cphone_number%2Cfaculty%2Cemail%2Cprogram%0AA23CS0001%2CSample%20Student%2CFemale%2C000000-00-0000%2C0123456789%2CFaculty%20of%20Computing%2Cstudent%40example.edu%2CComputer%20Science%0A"
                     download="student-template.csv"
                     className="inline-flex font-label-md text-label-md font-semibold text-primary underline underline-offset-2"
                   >
@@ -599,7 +596,7 @@ export default function UploadStudentName({
               <table className="min-w-full border-collapse text-left">
                 <thead className="bg-surface-container-low">
                   <tr className="font-label-sm text-label-sm text-secondary">
-                    {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Current College', 'Email', 'Edit'].map((heading) => (
+                    {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Email', 'Edit'].map((heading) => (
                       <th key={heading} className="whitespace-nowrap px-space-md py-3 font-semibold">{heading}</th>
                     ))}
                   </tr>
@@ -614,7 +611,6 @@ export default function UploadStudentName({
                         <td className="whitespace-nowrap px-space-md py-3">{student.ic_number || '—'}</td>
                         <td className="whitespace-nowrap px-space-md py-3">{student.phone_number || '—'}</td>
                         <td className="min-w-36 px-space-md py-3">{student.faculty || '—'}</td>
-                        <td className="min-w-36 px-space-md py-3">{student.current_college || '—'}</td>
                         <td className="whitespace-nowrap px-space-md py-3">{student.student_email || '—'}</td>
                         <td className="whitespace-nowrap px-space-md py-3">
                           <button
@@ -725,7 +721,7 @@ export default function UploadStudentName({
             <table className="min-w-full border-collapse text-left">
               <thead className="bg-surface-container-low">
                 <tr className="font-label-sm text-label-sm text-secondary">
-                  {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Current College', 'Role', 'Activity', 'Merit', 'Other CSV Data', 'Data Check'].map((heading) => (
+                  {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Role', 'Activity', 'Merit', 'Other CSV Data', 'Data Check'].map((heading) => (
                     <th key={heading || 'action'} className="whitespace-nowrap px-space-md py-3 font-semibold">{heading}</th>
                   ))}
                 </tr>
@@ -749,7 +745,6 @@ export default function UploadStudentName({
                       <td className="whitespace-nowrap px-space-md py-3">{student.ic_number || '—'}</td>
                       <td className="whitespace-nowrap px-space-md py-3">{student.phone_number || '—'}</td>
                       <td className="min-w-36 px-space-md py-3">{student.faculty || '—'}</td>
-                      <td className="min-w-36 px-space-md py-3">{student.current_college || '—'}</td>
                       <td className="whitespace-nowrap px-space-md py-3">{student.role || '—'}</td>
                       <td className="min-w-44 px-space-md py-3">
                         <span className="block font-medium">{student.activity_application?.activity_name || 'Activity unavailable'}</span>
@@ -795,7 +790,7 @@ export default function UploadStudentName({
                   );
                 }) : (
                   <tr>
-                    <td colSpan="12" className="px-space-lg py-12 text-center font-body-md text-body-md text-secondary">
+                    <td colSpan="11" className="px-space-lg py-12 text-center font-body-md text-body-md text-secondary">
                       {!selectedSession
                         ? 'Select a semester/session above to view student records.'
                         : !dataActivitySearch.trim()
@@ -869,7 +864,7 @@ export default function UploadStudentName({
                 {editableStudentFields
                   .filter(([field]) => !(studentPreview && field === 'role'))
                   .map(([field, label]) => {
-                  const isRequired = !['current_college', 'gender'].includes(field);
+                  const isRequired = field !== 'gender';
                   return (
                     <div key={field} className="space-y-space-xs">
                       <label htmlFor={`edit-${field}`} className="block font-label-md text-label-md font-semibold text-on-surface">

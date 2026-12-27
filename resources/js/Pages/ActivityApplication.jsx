@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import AppLayout from '../Components/AppLayout';
+import { formatActivityDateTime } from './activityDateTime';
 
 const VenueMap = lazy(() => import('../Components/VenueMap'));
 
@@ -50,18 +51,6 @@ const statusStyles = {
   approved: 'bg-tertiary-fixed text-tertiary',
   rejected: 'bg-error-container text-error',
 };
-
-function formatDate(value) {
-  if (!value) return 'Not scheduled';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not scheduled';
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
-}
 
 function toDateTimeLocal(value) {
   if (!value) return '';
@@ -509,8 +498,8 @@ export default function ActivityApplication({ applications = [] }) {
                       </td>
                       <td className="px-space-md py-4">
                         <div className="font-body-sm text-body-sm font-medium text-on-surface">
-                          {application.start_at ? formatDate(application.start_at) : 'Not scheduled'}
-                          {application.end_at ? ` – ${formatDate(application.end_at)}` : ''}
+                          {formatActivityDateTime(application.start_at)}
+                          {application.end_at ? ` – ${formatActivityDateTime(application.end_at)}` : ''}
                         </div>
                         <div className="mt-0.5 font-body-sm text-body-sm text-secondary">{application.venue || 'Venue not set'}</div>
                       </td>
@@ -607,8 +596,8 @@ export default function ActivityApplication({ applications = [] }) {
                 ['Director name', detailsApplication.director_name || 'Not provided'],
                 ['Semester', detailsApplication.semester ? `Semester ${detailsApplication.semester}` : 'Not provided'],
                 ['Sesi', detailsApplication.academic_year || 'Not provided'],
-                ['Start', formatDate(detailsApplication.start_at)],
-                ['End', formatDate(detailsApplication.end_at)],
+                ['Start', formatActivityDateTime(detailsApplication.start_at)],
+                ['End', formatActivityDateTime(detailsApplication.end_at)],
               ].map(([label, value]) => (
                 <div className="min-w-0 rounded-lg bg-surface-container-low p-space-md" key={label}>
                   <p className="font-label-sm text-label-sm text-secondary">{label}</p>

@@ -11,6 +11,8 @@ class Student extends Model
         'student_id',
         'name',
         'email',
+        'gender',
+        'ic_number',
         'programme',
     ];
 

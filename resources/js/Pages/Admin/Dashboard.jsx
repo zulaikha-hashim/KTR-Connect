@@ -165,7 +165,7 @@ export default function AdminDashboard({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-headline-md text-headline-md text-on-surface">Residential record sync log</h2>
-                <p className="mt-1 font-body-sm text-body-sm text-secondary">Recorded admin record imports</p>
+                <p className="mt-1 font-body-sm text-body-sm text-secondary">Most recently created admin record import</p>
               </div>
               <span className="material-symbols-outlined rounded-xl bg-emerald-100 p-3 text-emerald-800" aria-hidden="true">sync</span>
             </div>
@@ -182,7 +182,7 @@ export default function AdminDashboard({
             </p>
             {residentialSyncLog.length ? (
               <ul className="mt-space-md space-y-2 border-t border-surface-container pt-space-md">
-                {residentialSyncLog.slice(0, 3).map((log) => (
+                {residentialSyncLog.map((log) => (
                   <li className="flex items-start justify-between gap-2 font-body-sm text-body-sm" key={log.id}>
                     <span className="text-on-surface">
                       {log.status === 'completed' ? 'Completed' : log.status}
@@ -200,6 +200,13 @@ export default function AdminDashboard({
                 No residential record imports have been logged yet.
               </p>
             )}
+            <Link
+              href="/admin/residential-record-sync-logs"
+              className="mt-space-md inline-flex items-center gap-2 font-label-md text-label-md text-primary hover:underline"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+              View full sync activity log
+            </Link>
           </article>
 
           <article className="rounded-2xl border border-red-200 bg-red-50 p-space-lg shadow-sm">

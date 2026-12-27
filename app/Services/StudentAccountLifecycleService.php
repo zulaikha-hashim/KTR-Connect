@@ -35,8 +35,22 @@ class StudentAccountLifecycleService
                     'student_id' => $studentId,
                     'name' => $data['name'],
                     'email' => $data['email'] ?? null,
+                    'gender' => $data['gender'],
+                    'ic_number' => $data['ic_number'] ?? null,
                     'programme' => $data['programme'] ?? null,
                 ]);
+            }
+
+            $recordData = [
+                'residential_status' => $data['residential_status'],
+                'placement_start_date' => $data['placement_start_date'] ?? null,
+                'placement_end_date' => $data['placement_end_date'] ?? null,
+                'source_reference' => $data['source_reference'] ?? null,
+                'confirmed_at' => now(),
+            ];
+
+            if (array_key_exists('semester_completed_at', $data)) {
+                $recordData['semester_completed_at'] = $data['semester_completed_at'];
             }
 
             $syncStartedAt = now();
@@ -46,14 +60,7 @@ class StudentAccountLifecycleService
                     'academic_session' => $data['academic_session'],
                     'semester' => $data['semester'],
                 ],
-                [
-                    'residential_status' => $data['residential_status'],
-                    'placement_start_date' => $data['placement_start_date'] ?? null,
-                    'placement_end_date' => $data['placement_end_date'] ?? null,
-                    'source_reference' => $data['source_reference'] ?? null,
-                    'confirmed_at' => now(),
-                    'semester_completed_at' => $data['semester_completed_at'] ?? null,
-                ],
+                $recordData,
             );
             $syncCompletedAt = now();
 
@@ -100,6 +107,10 @@ class StudentAccountLifecycleService
             if ($isLatestRecord) {
                 $student->name = $data['name'];
                 $student->email = $data['email'] ?? $student->email ?? $account?->email;
+                $student->gender = $data['gender'];
+                if ($data['ic_number']) {
+                    $student->ic_number = $data['ic_number'];
+                }
                 $student->programme = $data['programme'] ?? $student->programme;
                 $student->save();
 

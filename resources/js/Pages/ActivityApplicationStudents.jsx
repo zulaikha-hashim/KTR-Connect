@@ -98,7 +98,7 @@ export default function ActivityApplicationStudents({
             <table className="min-w-full border-collapse text-left">
               <thead className="bg-surface-container-low">
                 <tr className="font-label-sm text-label-sm text-secondary">
-                  {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Current College', 'Role', 'Merit'].map((heading) => (
+                  {['Name', 'No. Matrix', 'Gender', 'IC Number', 'Phone', 'Faculty', 'Role', 'Merit'].map((heading) => (
                     <th key={heading} className="whitespace-nowrap px-space-md py-3 font-semibold">{heading}</th>
                   ))}
                 </tr>
@@ -112,13 +112,12 @@ export default function ActivityApplicationStudents({
                     <td className="whitespace-nowrap px-space-md py-3">{student.ic_number || '—'}</td>
                     <td className="whitespace-nowrap px-space-md py-3">{student.phone_number || '—'}</td>
                     <td className="min-w-36 px-space-md py-3">{student.faculty || '—'}</td>
-                    <td className="min-w-36 px-space-md py-3">{student.current_college || '—'}</td>
                     <td className="whitespace-nowrap px-space-md py-3">{student.role || '—'}</td>
                     <td className="whitespace-nowrap px-space-md py-3">{student.merit_allocation ?? '—'}</td>
                   </tr>
                 )) : (
                   <tr>
-                    <td colSpan="9" className="px-space-lg py-12 text-center font-body-md text-body-md text-secondary">
+                    <td colSpan="8" className="px-space-lg py-12 text-center font-body-md text-body-md text-secondary">
                       {selectedRole
                         ? `No ${selectedRole} records have been added for this activity.`
                         : 'No student records have been added for this activity yet.'}

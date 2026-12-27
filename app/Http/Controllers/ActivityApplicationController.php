@@ -121,7 +121,7 @@ class ActivityApplicationController extends Controller
     private function activityStudentQuery(ActivityApplication $application)
     {
         $columns = ['id', 'activity_application_id', 'academic_year', 'semester', 'student_id',
-            'student_name', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college',
+            'student_name', 'gender', 'ic_number', 'phone_number', 'faculty',
             'role', 'student_email', 'merit_allocation', 'additional_data'];
         $admin = DB::table('activity_participations as ap')
             ->where('ap.activity_application_id', $application->id)
@@ -136,7 +136,7 @@ class ActivityApplicationController extends Controller
                         ->where('ap.activity_application_id', $application->id)
                         ->whereRaw('UPPER(TRIM(ap.student_id)) = UPPER(TRIM(sp.matric_number))');
                 })
-                ->selectRaw("CONCAT('{$prefix}-', sp.id) as id, sp.activity_application_id, ? as academic_year, ? as semester, sp.matric_number as student_id, sp.student_name, sp.gender, sp.ic_number, sp.phone_number, sp.faculty, sp.current_college, {$role} as role, sp.student_email, NULL as merit_allocation, NULL as additional_data", [$application->academic_year, $application->semester]);
+                ->selectRaw("CONCAT('{$prefix}-', sp.id) as id, sp.activity_application_id, ? as academic_year, ? as semester, sp.matric_number as student_id, sp.student_name, sp.gender, sp.ic_number, sp.phone_number, sp.faculty, {$role} as role, sp.student_email, NULL as merit_allocation, NULL as additional_data", [$application->academic_year, $application->semester]);
         };
         $committee = $staff('student_committee_positions', 'committee', "CASE WHEN sp.position = 'MT' THEN 'MT' ELSE 'Crew' END");
         $participation = $staff('student_participations', 'staff', "'Participant'")
@@ -221,7 +221,6 @@ class ActivityApplicationController extends Controller
                 'IC Number',
                 'Phone',
                 'Faculty',
-                'Current College',
                 'Role',
                 'Email',
                 'Merit Allocation',
@@ -239,7 +238,6 @@ class ActivityApplicationController extends Controller
                     $participation->ic_number,
                     $participation->phone_number,
                     $participation->faculty,
-                    $participation->current_college,
                     $participation->role,
                     $participation->student_email,
                     $participation->merit_allocation,

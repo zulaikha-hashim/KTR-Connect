@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -40,6 +41,13 @@ class StudentParticipationUploadTest extends TestCase
                 ->where('approvedApplications.0.google_sheet_url', 'https://docs.google.com/spreadsheets/d/activity-sheet/edit'));
     }
 
+    public function test_activity_participation_tables_do_not_store_current_college(): void
+    {
+        foreach (['activity_participations', 'student_participations', 'student_committee_positions'] as $table) {
+            $this->assertFalse(Schema::hasColumn($table, 'current_college'));
+        }
+    }
+
     public function test_csv_upload_stores_student_data_and_merit_for_the_approved_activity(): void
     {
         $application = $this->makeActivityApplication('approved');
@@ -52,7 +60,7 @@ class StudentParticipationUploadTest extends TestCase
             'role' => 'Participant',
             'csv_file' => UploadedFile::fake()->createWithContent(
                 'students.csv',
-                "student_id,name,gender,ic_number,phone_number,faculty,email,program\nA23CS0001,Sample Student,Female,000000-00-0000,0123456789,Computing,student@example.test,Computer Science\n",
+                "student_id,name,gender,ic_number,phone_number,faculty,current_college,email,program\nA23CS0001,Sample Student,Female,000000-00-0000,0123456789,Computing,KTR,student@example.test,Computer Science\n",
             ),
         ];
         $this->post('/admin/students/upload/preview', $uploadData)
@@ -70,7 +78,7 @@ class StudentParticipationUploadTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('studentPreview.activity_name', 'Approved Activity')
                 ->where('studentPreview.rows.0.gender', 'Female')
-                ->where('studentPreview.rows.0.current_college', null));
+                ->where('studentPreview.rows.0.additional_data', ['program' => 'Computer Science']));
 
         $this->post('/admin/students/upload', [
             'academic_year' => '2026/2027',
@@ -85,7 +93,6 @@ class StudentParticipationUploadTest extends TestCase
                 'ic_number' => '000000-00-0000',
                 'phone_number' => '0123456789',
                 'faculty' => 'Computing',
-                'current_college' => null,
                 'student_email' => 'student@example.test',
                 'additional_data' => ['program' => 'Computer Science'],
             ]],
@@ -293,7 +300,6 @@ class StudentParticipationUploadTest extends TestCase
                     'ic_number' => null,
                     'phone_number' => null,
                     'faculty' => null,
-                    'current_college' => null,
                     'student_email' => null,
                     'additional_data' => [],
                 ]],
@@ -390,7 +396,6 @@ class StudentParticipationUploadTest extends TestCase
                 'ic_number' => null,
                 'phone_number' => null,
                 'faculty' => null,
-                'current_college' => null,
                 'student_email' => null,
                 'additional_data' => [],
             ]],
@@ -410,7 +415,6 @@ class StudentParticipationUploadTest extends TestCase
             'ic_number' => '000000-00-0000',
             'phone_number' => '0123456789',
             'faculty' => 'Computing',
-            'current_college' => 'Kolej Tun Razak',
             'student_email' => '',
             'additional_data' => '{}',
         ])->assertRedirect(route('admin.students.upload.create', [
@@ -427,7 +431,6 @@ class StudentParticipationUploadTest extends TestCase
             'ic_number' => '000000-00-0000',
             'phone_number' => '0123456789',
             'faculty' => 'Computing',
-            'current_college' => 'Kolej Tun Razak',
         ]);
     }
 
@@ -477,7 +480,8 @@ class StudentParticipationUploadTest extends TestCase
             ->assertHeader('content-type', 'application/pdf')
             ->assertSee('%PDF-1.4', false)
             ->assertSee('student_id or matric_no, name, ic_number, phone_number, faculty', false)
-            ->assertSee('Optional columns: current_college, gender, and email.', false);
+            ->assertSee('Optional columns: gender and email.', false)
+            ->assertSee('legacy college columns, which are ignored.', false);
     }
 
     private function makeActivityApplication(

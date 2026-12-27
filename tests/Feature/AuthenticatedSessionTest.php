@@ -100,7 +100,39 @@ class AuthenticatedSessionTest extends TestCase
                 ->where('metrics.approvedActivities', 0)
                 ->where('metrics.participationRecords', 1)
                 ->where('applicationStatusCounts.pending', 1)
-                ->has('recentApplications', 1));
+                ->has('recentApplications.data', 1));
+    }
+
+    public function test_staff_dashboard_paginates_only_their_recent_applications(): void
+    {
+        $staff = User::factory()->create(['role' => 'staff']);
+
+        foreach (range(1, 6) as $index) {
+            ActivityApplication::create([
+                'felo_id' => $staff->id,
+                'activity_name' => "Staff proposal {$index}",
+                'status' => 'pending',
+            ]);
+        }
+
+        ActivityApplication::create([
+            'activity_name' => 'Another staff proposal',
+            'status' => 'approved',
+        ]);
+
+        $this->actingAs($staff)
+            ->get(route('staff.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('recentApplications.data', 5)
+                ->where('recentApplications.total', 6)
+                ->where('recentApplications.current_page', 1));
+
+        $this->actingAs($staff)
+            ->get(route('staff.dashboard', ['page' => 2]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('recentApplications.data', 1)
+                ->where('recentApplications.current_page', 2)
+                ->where('recentApplications.data.0.activity_name', 'Staff proposal 1'));
     }
 
     public function test_staff_can_open_participation_records(): void

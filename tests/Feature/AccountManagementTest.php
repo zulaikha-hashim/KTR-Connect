@@ -62,6 +62,26 @@ class AccountManagementTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $student = $this->createStudentAccount('KTR001');
 
+        foreach (range(1, 5) as $index) {
+            AccountStatusHistory::query()->create([
+                'user_id' => $student->id,
+                'previous_status' => 'inactive',
+                'new_status' => 'active',
+                'reason' => "Audit reason {$index}",
+                'effective_at' => now()->addSeconds($index),
+                'changed_by' => $admin->id,
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->get(route('admin.accounts.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total', 1)
+                ->where('accounts.data', [])
+                ->has('recentChanges', 3)
+                ->where('recentChanges.0.reason', 'Audit reason 5'));
+
         $this->actingAs($admin)
             ->get(route('admin.accounts.index', ['search' => 'KTR001', 'status' => 'active']))
             ->assertOk()
@@ -70,6 +90,16 @@ class AccountManagementTest extends TestCase
                 ->where('summary.total', 1)
                 ->where('accounts.data.0.student_id', 'KTR001')
                 ->where('accounts.data.0.account_status', 'active'));
+
+        $this->actingAs($admin)
+            ->get(route('admin.accounts.index', ['search' => $student->name]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('accounts.data', []));
+
+        $this->actingAs($admin)
+            ->get(route('admin.accounts.index', ['search' => 'KTR']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('accounts.data', []));
 
         $this->actingAs(User::factory()->create(['role' => 'staff']))
             ->get(route('admin.accounts.index'))
@@ -93,6 +123,11 @@ class AccountManagementTest extends TestCase
 
         $this->assertSame('student', $student->role);
         $this->assertSame('active', $student->account_status);
+        $this->assertDatabaseHas('students', [
+            'student_id' => 'KTR100',
+            'gender' => 'female',
+            'ic_number' => '900101-01-1234',
+        ]);
         $this->assertFalse(Hash::needsRehash($student->password));
         $this->assertDatabaseHas('account_status_history', [
             'user_id' => $student->id,
@@ -310,6 +345,8 @@ class AccountManagementTest extends TestCase
             'student_id' => $studentId,
             'name' => 'Student Example',
             'email' => strtolower($studentId) . '@example.test',
+            'gender' => 'female',
+            'ic_number' => '900101-01-1234',
             'programme' => 'Computer Science',
         ]);
 
@@ -328,6 +365,8 @@ class AccountManagementTest extends TestCase
             'student_id' => $studentId,
             'name' => 'Student Example',
             'email' => strtolower($studentId) . '@example.test',
+            'gender' => 'female',
+            'ic_number' => '900101-01-1234',
             'programme' => 'Computer Science',
             'academic_session' => '2025/2026',
             'semester' => 1,
@@ -347,6 +386,8 @@ class AccountManagementTest extends TestCase
         return [
             'student_id' => $studentId,
             'name' => 'Student Example',
+            'gender' => 'female',
+            'ic_number' => '900101-01-1234',
             'academic_session' => $academicSession,
             'semester' => $semester,
             'residential_status' => 'non_resident',

@@ -54,24 +54,25 @@ class AccountManagementController extends Controller
             'search' => ['nullable', 'string', 'max:120'],
             'status' => ['nullable', 'string', 'max:32'],
         ]);
-        $search = trim($filters['search'] ?? '');
+        $search = Str::upper(trim($filters['search'] ?? ''));
         $status = $filters['status'] ?? 'all';
         $students = User::query()->where('role', 'student');
 
-        $accounts = (clone $students)
+        $accountQuery = (clone $students);
+
+        if ($search === '') {
+            $accountQuery->whereRaw('1 = 0');
+        } else {
+            $accountQuery->where('student_id', $search);
+        }
+
+        $accounts = $accountQuery
             ->with([
                 'student',
                 'latestAccountStatusChange.changedBy',
                 'latestAccountStatusChange.residentialRecord',
             ])
             ->when($status !== 'all', fn ($query) => $query->where('account_status', $status))
-            ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($query) use ($search) {
-                    $query->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%")
-                        ->orWhere('student_id', 'like', "%{$search}%");
-                });
-            })
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString()
@@ -116,7 +117,7 @@ class AccountManagementController extends Controller
             'recentChanges' => AccountStatusHistory::query()
                 ->with(['user:id,name,student_id', 'changedBy:id,name', 'residentialRecord:id,academic_session,semester'])
                 ->latest('effective_at')
-                ->limit(8)
+                ->limit(3)
                 ->get()
                 ->map(fn (AccountStatusHistory $change) => [
                     'student_name' => $change->user?->name ?? 'Account no longer available',
@@ -143,6 +144,8 @@ class AccountManagementController extends Controller
             'student_id' => ['required', 'string', 'max:64'],
             'name' => ['required', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
+            'gender' => ['required', Rule::in(['male', 'female'])],
+            'ic_number' => ['nullable', 'string', 'max:32'],
             'programme' => ['nullable', 'string', 'max:255'],
             'academic_session' => ['required', 'regex:/^\\d{4}\\/\\d{4}$/'],
             'semester' => ['required', 'integer', 'between:1,2'],
@@ -160,6 +163,7 @@ class AccountManagementController extends Controller
         $data = $request->validate($rules);
         $data['student_id'] = Str::upper(trim($data['student_id']));
         $data['email'] = isset($data['email']) ? Str::lower($data['email']) : null;
+        $data['ic_number'] = isset($data['ic_number']) ? trim($data['ic_number']) : null;
         [$sessionStart, $sessionEnd] = array_map('intval', explode('/', $data['academic_session']));
 
         if ($sessionEnd !== $sessionStart + 1) {

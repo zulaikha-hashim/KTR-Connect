@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import AppLayout from '../Components/AppLayout';
 import Chatbot from './Chatbot';
+import { formatActivityDateTime } from './activityDateTime';
 
 const adminNavigation = [
   {
@@ -145,7 +146,7 @@ function toReviewApplication(application) {
     title: application.activity_name || 'Untitled draft',
     directorName: application.director_name || 'Not provided',
     submitted: formatDate(application.created_at),
-    dates: `${formatDate(application.start_at, { dateStyle: 'medium', timeStyle: 'short' })} – ${formatDate(application.end_at, { dateStyle: 'medium', timeStyle: 'short' })}`,
+    dates: `${formatActivityDateTime(application.start_at, 'Not provided')} – ${formatActivityDateTime(application.end_at, 'Not provided')}`,
     submitter: organizationNames[application.organization] || application.organization || 'Organization not specified',
     role: 'Club Name',
   };
@@ -681,8 +682,8 @@ export default function Admin({
                 ['Director name', detailsApplication.directorName],
                 ['Semester', detailsApplication.semester ? `Semester ${detailsApplication.semester}` : 'Not provided'],
                 ['Sesi', detailsApplication.academic_year || 'Not provided'],
-                ['Start', formatDate(detailsApplication.start_at, { dateStyle: 'medium', timeStyle: 'short' })],
-                ['End', formatDate(detailsApplication.end_at, { dateStyle: 'medium', timeStyle: 'short' })],
+                ['Start', formatActivityDateTime(detailsApplication.start_at, 'Not provided')],
+                ['End', formatActivityDateTime(detailsApplication.end_at, 'Not provided')],
               ].map(([label, value]) => (
                 <div className="min-w-0 rounded-lg bg-surface-container-low p-space-md" key={label}>
                   <p className="font-label-sm text-label-sm text-secondary">{label}</p>

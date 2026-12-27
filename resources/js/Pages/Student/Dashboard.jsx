@@ -1,13 +1,5 @@
 import AppLayout from '../../Components/AppLayout';
-
-function formatActivityDate(value) {
-  if (!value) return 'Date to be announced';
-
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? 'Date to be announced'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
+import { formatActivityDateTime } from '../activityDateTime';
 
 export default function StudentDashboard({ activities = [], studentName = null }) {
   return (
@@ -32,7 +24,7 @@ export default function StudentDashboard({ activities = [], studentName = null }
                     {activity.academic_year} · Semester {activity.semester}
                   </p>
                   <p className="mt-3 text-sm text-on-surface-variant">
-                    {formatActivityDate(activity.start_at)}{activity.venue ? ` · ${activity.venue}` : ''}
+                    {formatActivityDateTime(activity.start_at, 'Date to be announced')}{activity.venue ? ` · ${activity.venue}` : ''}
                   </p>
                   {activity.participation_role && <p className="mt-2 text-sm text-secondary">Role: {activity.participation_role}</p>}
                   {activity.merit_allocation > 0 && <p className="mt-2 text-sm text-secondary">Merit earned: {activity.merit_allocation}</p>}

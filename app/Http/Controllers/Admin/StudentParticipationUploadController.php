@@ -193,7 +193,6 @@ class StudentParticipationUploadController extends Controller
             'rows.*.ic_number' => ['nullable', 'string', 'max:32'],
             'rows.*.phone_number' => ['nullable', 'string', 'max:32'],
             'rows.*.faculty' => ['nullable', 'string', 'max:255'],
-            'rows.*.current_college' => ['nullable', 'string', 'max:255'],
             'rows.*.student_email' => ['nullable', 'email', 'max:255'],
             'rows.*.additional_data' => ['present', 'array'],
         ]);
@@ -238,7 +237,6 @@ class StudentParticipationUploadController extends Controller
             'ic_number' => $row['ic_number'] ?? null,
             'phone_number' => $row['phone_number'] ?? null,
             'faculty' => $row['faculty'] ?? null,
-            'current_college' => $row['current_college'] ?? null,
             'role' => $validated['role'],
             'student_email' => $row['student_email'] ?? null,
             'additional_data' => json_encode($row['additional_data'], JSON_THROW_ON_ERROR),
@@ -272,7 +270,6 @@ class StudentParticipationUploadController extends Controller
                         'ic_number',
                         'phone_number',
                         'faculty',
-                        'current_college',
                         'role',
                         'student_email',
                         'additional_data',
@@ -326,7 +323,6 @@ class StudentParticipationUploadController extends Controller
             'ic_number' => ['required', 'string', 'max:32'],
             'phone_number' => ['required', 'string', 'max:32'],
             'faculty' => ['required', 'string', 'max:255'],
-            'current_college' => ['nullable', 'string', 'max:255'],
             'role' => ['required', Rule::in(['MT', 'Volunteers', 'Participant', 'Crew'])],
             'student_email' => ['nullable', 'email', 'max:255'],
             'additional_data' => ['required', 'json'],
@@ -375,9 +371,9 @@ class StudentParticipationUploadController extends Controller
             '',
             'Required CSV columns (one header row):',
             'student_id or matric_no, name, ic_number, phone_number, faculty',
-            'Optional columns: current_college, gender, and email. Any other columns are retained as additional student data.',
+            'Optional columns: gender and email. Any other columns are retained as additional student data, except legacy college columns, which are ignored.',
             '',
-            'Header aliases are accepted for student ID, name, gender, IC, phone, and college fields.',
+            'Header aliases are accepted for student ID, name, gender, IC, phone, and faculty fields.',
             'Use one row per student. Quote values that contain commas.',
             'Keep the original student ID when possible so later uploads update that record.',
             'Duplicate non-empty student IDs in one file are not accepted.',
@@ -440,7 +436,6 @@ class StudentParticipationUploadController extends Controller
      *     ic_number: ?string,
      *     phone_number: ?string,
      *     faculty: ?string,
-     *     current_college: ?string,
      *     student_email: ?string,
      *     additional_data: array<string, string>
      * }>
@@ -507,7 +502,7 @@ class StudentParticipationUploadController extends Controller
                 $normalizedHeaders,
                 ['faculty', 'faculty_name'],
             );
-            $collegeColumns = $this->matchingColumns(
+            $legacyCollegeColumns = $this->matchingColumns(
                 $normalizedHeaders,
                 ['current_college', 'current_stayed_college', 'college', 'residential_college', 'current_residence'],
             );
@@ -527,10 +522,9 @@ class StudentParticipationUploadController extends Controller
                 count(array_filter($requiredColumns, fn (array $columns) => count($columns) === 1)) !== count($requiredColumns)
                 || count($emailColumns) > 1
                 || count($genderColumns) > 1
-                || count($collegeColumns) > 1
             ) {
                 throw ValidationException::withMessages([
-                    'csv_file' => 'Include one column each for student ID, name, IC number, phone number, and faculty. Current college, gender, and email are optional.',
+                    'csv_file' => 'Include one column each for student ID, name, IC number, phone number, and faculty. Gender and email are optional.',
                 ]);
             }
 
@@ -540,7 +534,6 @@ class StudentParticipationUploadController extends Controller
             $icIndex = $icColumns[0];
             $phoneIndex = $phoneColumns[0];
             $facultyIndex = $facultyColumns[0];
-            $collegeIndex = $collegeColumns[0] ?? null;
             $emailIndex = $emailColumns[0] ?? null;
             $rows = [];
             $seenIds = [];
@@ -568,7 +561,6 @@ class StudentParticipationUploadController extends Controller
                 $icNumber = trim((string) $columns[$icIndex]);
                 $phoneNumber = trim((string) $columns[$phoneIndex]);
                 $faculty = trim((string) $columns[$facultyIndex]);
-                $currentCollege = $collegeIndex === null ? '' : trim((string) $columns[$collegeIndex]);
                 $studentEmail = $emailIndex === null ? '' : trim((string) $columns[$emailIndex]);
 
                 if (
@@ -578,7 +570,6 @@ class StudentParticipationUploadController extends Controller
                     || strlen($icNumber) > 32
                     || strlen($phoneNumber) > 32
                     || strlen($faculty) > 255
-                    || strlen($currentCollege) > 255
                 ) {
                     throw ValidationException::withMessages([
                         'csv_file' => "CSV record {$recordNumber} has a value that exceeds the allowed field length.",
@@ -613,7 +604,7 @@ class StudentParticipationUploadController extends Controller
                         || $index === $icIndex
                         || $index === $phoneIndex
                         || $index === $facultyIndex
-                        || $index === $collegeIndex
+                        || in_array($index, $legacyCollegeColumns, true)
                         || $index === $emailIndex
                     ) {
                         continue;
@@ -632,7 +623,6 @@ class StudentParticipationUploadController extends Controller
                     'ic_number' => $icNumber === '' ? null : $icNumber,
                     'phone_number' => $phoneNumber === '' ? null : $phoneNumber,
                     'faculty' => $faculty === '' ? null : $faculty,
-                    'current_college' => $currentCollege === '' ? null : $currentCollege,
                     'student_email' => $studentEmail === '' ? null : $studentEmail,
                     'additional_data' => $additionalData,
                 ];

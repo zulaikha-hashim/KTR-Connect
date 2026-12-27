@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import AppLayout from '../../Components/AppLayout';
+import { formatActivityDateTime } from '../activityDateTime';
 
 const statusDetails = {
   draft: { label: 'Draft', color: 'bg-secondary' },
@@ -37,7 +38,7 @@ function MetricCard({ label, value, icon, detail }) {
 export default function StaffDashboard({
   metrics = {},
   applicationStatusCounts = {},
-  recentApplications = [],
+  recentApplications = { data: [], links: [] },
 }) {
   const totalApplications = Number(metrics.totalApplications || 0);
   const statusRows = Object.entries(statusDetails).map(([status, detail]) => ({
@@ -182,16 +183,16 @@ export default function StaffDashboard({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-container p-space-lg">
             <div>
               <h2 className="font-headline-md text-headline-md text-on-surface">Recent applications</h2>
-              <p className="mt-1 font-body-sm text-body-sm text-secondary">Your five most recently updated proposals</p>
+              <p className="mt-1 font-body-sm text-body-sm text-secondary">Your most recently updated proposals</p>
             </div>
             <Link href="/" className="font-label-lg text-label-lg text-primary hover:underline">
               View all
             </Link>
           </div>
 
-          {recentApplications.length ? (
+          {recentApplications.data.length ? (
             <div className="divide-y divide-surface-container">
-              {recentApplications.map((application) => {
+              {recentApplications.data.map((application) => {
                 const status = statusDetails[application.status] || statusDetails.draft;
 
                 return (
@@ -204,7 +205,9 @@ export default function StaffDashboard({
                         {application.activity_name || 'Untitled activity'}
                       </p>
                       <p className="mt-1 font-body-sm text-body-sm text-secondary">
-                        {application.start_at ? formatDate(application.start_at) : `Updated ${formatDate(application.created_at)}`}
+                        {application.start_at
+                          ? formatActivityDateTime(application.start_at)
+                          : `Updated ${formatDate(application.created_at)}`}
                       </p>
                     </div>
                     <span className="inline-flex w-fit items-center rounded-full bg-surface-container px-3 py-1 font-label-sm text-label-sm text-on-surface-variant">
@@ -224,6 +227,30 @@ export default function StaffDashboard({
                 Create an activity application
               </Link>
             </div>
+          )}
+          {recentApplications.links?.length > 3 && (
+            <nav aria-label="Recent applications pages" className="flex flex-wrap justify-center gap-2 border-t border-surface-container p-space-md">
+              {recentApplications.links.map((link, index) => {
+                const label = link.label.replace(/<[^>]*>/g, '').replace(/&laquo;/g, '«').replace(/&raquo;/g, '»');
+                const className = `rounded-lg border px-3 py-2 text-sm ${link.active ? 'border-primary bg-primary text-on-primary' : 'border-surface-container text-primary'} ${!link.url ? 'pointer-events-none opacity-40' : ''}`;
+
+                return link.url ? (
+                  <Link
+                    aria-current={link.active ? 'page' : undefined}
+                    className={className}
+                    href={link.url}
+                    key={`${label}-${index}`}
+                    preserveScroll
+                  >
+                    {label}
+                  </Link>
+                ) : (
+                  <span className={className} key={`${label}-${index}`}>
+                    {label}
+                  </span>
+                );
+              })}
+            </nav>
           )}
         </section>
       </div>

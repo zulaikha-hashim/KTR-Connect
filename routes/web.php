@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ActivityApplicationController;
 use App\Http\Controllers\Admin\AccountManagementController;
+use App\Http\Controllers\Admin\ResidentialRecordSyncLogController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\ChatbotInfoController;
@@ -32,7 +33,7 @@ use App\Models\ResidentialRecord;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
 use App\Models\User;
-use App\Support\ActivityStudentReachMetrics;
+use App\Support\ActivityParticipationMetrics;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -147,9 +148,10 @@ Route::get('/staff/dashboard', function (Request $request) {
             'rejected' => $statusCounts['rejected'] ?? 0,
         ],
         'recentApplications' => (clone $applications)
-            ->latest()
-            ->limit(5)
-            ->get(['id', 'activity_name', 'status', 'start_at', 'created_at']),
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->paginate(5, ['id', 'activity_name', 'status', 'start_at', 'created_at', 'updated_at'])
+            ->withQueryString(),
     ]);
 })->name('staff.dashboard');
 
@@ -245,21 +247,26 @@ Route::get('/admin/dashboard', function () {
         ->pluck('aggregate', 'account_status');
 
     $residentialRecords = ResidentialRecord::query()->whereNotNull('confirmed_at');
+    $toIso8601 = static fn (?string $timestamp): ?string => $timestamp
+        ? \Illuminate\Support\Carbon::parse($timestamp, config('app.timezone'))->toIso8601String()
+        : null;
     $latestResidentialSync = DB::table('sync_logs')
         ->where('source', 'admin_residential_record_entry')
-        ->latest('started_at')
+        ->orderByDesc('created_at')
+        ->orderByDesc('id')
         ->first();
     $recentSyncLogs = DB::table('sync_logs')
         ->where('source', 'admin_residential_record_entry')
-        ->latest('started_at')
-        ->limit(5)
+        ->orderByDesc('created_at')
+        ->orderByDesc('id')
+        ->limit(1)
         ->get()
         ->map(fn ($log) => [
             'id' => $log->id,
             'source' => $log->source,
             'status' => $log->status,
-            'started_at' => $log->started_at,
-            'completed_at' => $log->completed_at,
+            'started_at' => $toIso8601($log->started_at),
+            'completed_at' => $toIso8601($log->completed_at),
             'result_counts' => $log->result_counts
                 ? json_decode($log->result_counts, true, 512, JSON_THROW_ON_ERROR)
                 : [],
@@ -371,7 +378,7 @@ Route::get('/admin/dashboard', function () {
     $recentActivity = $recentActivity
         ->filter(fn (array $activity) => $activity['date'] !== null)
         ->sortByDesc('date')
-        ->take(8)
+        ->take(5)
         ->values();
 
     return Inertia::render('Admin/Dashboard', [
@@ -398,7 +405,7 @@ Route::get('/admin/dashboard', function () {
             'deactivatedAccounts' => (int) ($accountStatusCounts['deactivated'] ?? 0),
             'approachingDeactivation' => $approachingDeactivation,
             'newResidents' => $newResidents,
-            'latestResidentialSyncAt' => $latestResidentialSync?->completed_at,
+            'latestResidentialSyncAt' => $toIso8601($latestResidentialSync?->completed_at),
             'latestResidentialSyncStatus' => $latestResidentialSync?->status,
             'residentialRecords' => (clone $residentialRecords)->count(),
         ],
@@ -418,7 +425,7 @@ Route::get('/admin/dashboard', function () {
                 ];
             })
             ->values(),
-        'studentReach' => ActivityStudentReachMetrics::forApplications($applications),
+        'studentParticipationSummary' => ActivityParticipationMetrics::forApplications($applications),
         'staffAccounts' => (clone $staffAccounts)
             ->latest()
             ->limit(5)
@@ -434,6 +441,11 @@ Route::get('/admin/dashboard', function () {
         'residentialSyncLog' => $recentSyncLogs,
     ]);
 })->name('admin.dashboard');
+
+Route::get(
+    '/admin/residential-record-sync-logs',
+    [ResidentialRecordSyncLogController::class, 'index']
+)->name('admin.residential-sync-logs.index');
 
 Route::get('/admin/accounts', [AccountManagementController::class, 'index'])
     ->name('admin.accounts.index');
