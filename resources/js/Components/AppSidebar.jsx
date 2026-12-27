@@ -14,17 +14,18 @@ const sharedNavigation = [
     title: 'Felo & Staff Operations',
     items: [
       { label: 'Dashboard', icon: 'space_dashboard', path: 'staff-dashboard', href: '/staff/dashboard' },
-      { label: 'Manage Activities & Paperwork', icon: 'post_add', path: 'manage-activities-and-proposals', href: '/' },
+      { label: 'Manage Activities & Approval Letters', icon: 'post_add', path: 'manage-activities-and-proposals', href: '/' },
       { label: 'Record Participation (Excel)', icon: 'table_view', path: 'participation-records', href: '/staff/participation-records' },
       { label: 'Live Attendance Tracking', icon: 'fact_check', path: 'live-attendance', href: '/staff/live-attendance' },
       { label: 'Generate Merit Report', icon: 'assessment', path: 'merit-report', href: '/staff/merit-report' },
-      { label: 'Upload Student Data (CSV)', icon: 'upload_file', path: 'upload-student-data', href: '/admin/students/upload', status: 'archived' },
+      { label: 'Add Students to Approved Activities', icon: 'group_add', path: 'upload-student-data', href: '/staff/students/upload' },
     ],
   },
   {
     title: 'Collegiate Administration',
     items: [
       { label: 'Dashboard', icon: 'dashboard', path: 'collegiate-admin-dashboard', href: '/admin/dashboard' },
+      { label: 'Account Management', icon: 'manage_accounts', path: 'account-management', href: '/admin/accounts' },
       { label: 'Activity Review & Approvals', icon: 'fact_check', path: 'activity-reviews-and-approvals', href: '/admin' },
       { label: 'Update Chatbot Information', icon: 'smart_toy', path: 'update-chatbot-information', href: '/admin?modal=chatbot' },
       { label: 'Support & External Links', icon: 'link', path: 'admin-support', href: '/admin/support' },

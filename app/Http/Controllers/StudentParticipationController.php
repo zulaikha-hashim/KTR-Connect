@@ -32,8 +32,8 @@ use Throwable;
 class StudentParticipationController extends Controller
 {
     private const COLUMNS = [
-        'participation' => ['matric_number', 'student_name', 'activity_name', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college', 'student_email'],
-        'committee' => ['matric_number', 'student_name', 'activity_name', 'position', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college', 'student_email'],
+        'participation' => ['matric_number', 'student_name', 'activity_name', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'student_email'],
+        'committee' => ['matric_number', 'student_name', 'activity_name', 'position', 'activity_date', 'gender', 'ic_number', 'phone_number', 'faculty', 'student_email'],
     ];
 
     private function modelFor(string $type): string
@@ -191,7 +191,7 @@ class StudentParticipationController extends Controller
             $spreadsheet = $reader->load($file->getRealPath());
             $sheet = $spreadsheet->getActiveSheet();
             $columns = self::COLUMNS[$type];
-            $columnMap = [];
+            $headers = [];
             $lastCol = Coordinate::columnIndexFromString($sheet->getHighestDataColumn(1));
             for ($col = 1; $col <= $lastCol; $col++) {
                 $header = $this->normalizeHeader((string) $sheet->getCell([$col, 1])->getValue());
@@ -734,7 +734,6 @@ class StudentParticipationController extends Controller
             'ic_number' => ['nullable', 'string', 'max:32'],
             'phone_number' => ['nullable', 'string', 'max:32'],
             'faculty' => ['nullable', 'string', 'max:255'],
-            'current_college' => ['nullable', 'string', 'max:255'],
             'student_email' => ['nullable', 'email', 'max:255'],
         ];
     }
@@ -783,7 +782,6 @@ class StudentParticipationController extends Controller
             'ic_number', 'ic_no', 'ic', 'identity_card', 'identity_card_number', 'national_id', 'no_kp', 'no_ic' => 'ic_number',
             'phone_number', 'phone', 'mobile', 'mobile_number', 'contact_number', 'telephone_number', 'no_telefon' => 'phone_number',
             'faculty', 'faculty_name', 'fakulti' => 'faculty',
-            'current_college', 'college', 'residential_college', 'current_residence', 'current_stayed_college', 'kolej_kediaman' => 'current_college',
             'email', 'e_mail', 'student_email', 'email_address', 'institutional_email' => 'student_email',
 
             'activity_name',

@@ -216,138 +216,29 @@ function ApplicationTrend({ months, selectedMonth, onSelectMonth }) {
   );
 }
 
-function StudentReach({ data }) {
-  const [activeGroup, setActiveGroup] = useState(null);
-  const groups = [
-    { key: 'ktr', label: 'KTR students', accent: 'bg-primary', color: '#670024' },
-    { key: 'other', label: 'Other colleges', accent: 'bg-tertiary', color: '#003824' },
-    { key: 'unspecified', label: 'College not provided', accent: 'bg-secondary', color: '#526174' },
-  ];
-  const total = groups.reduce((sum, group) => sum + Number(data[group.key]?.registrations || 0), 0);
-  const radius = 82;
-  const center = 100;
-  let startAngle = -Math.PI / 2;
-  const slices = groups.map((group) => {
-    const registrations = Number(data[group.key]?.registrations || 0);
-    const angle = total ? (registrations / total) * Math.PI * 2 : 0;
-    const endAngle = startAngle + angle;
-    const startX = center + radius * Math.cos(startAngle);
-    const startY = center + radius * Math.sin(startAngle);
-    const endX = center + radius * Math.cos(endAngle);
-    const endY = center + radius * Math.sin(endAngle);
-    const largeArc = angle > Math.PI ? 1 : 0;
-    const path = registrations <= 0
-      ? ''
-      : registrations >= total
-        ? `M ${center} ${center - radius} A ${radius} ${radius} 0 1 1 ${center} ${center + radius} A ${radius} ${radius} 0 1 1 ${center} ${center - radius} Z`
-        : `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
-
-    startAngle = endAngle;
-
-    return { ...group, registrations, path };
-  });
-  const activeMetric = slices.find(({ key }) => key === activeGroup);
-  const activeShare = activeMetric && total
-    ? ((activeMetric.registrations / total) * 100).toFixed(1)
-    : null;
-
+function StudentParticipationSummary({ data }) {
   return (
-    <section id="student-reach-merit" className="scroll-mt-20 rounded-2xl bg-surface-container-lowest p-6 shadow-sm">
+    <section id="student-participation-summary" className="scroll-mt-20 rounded-2xl bg-surface-container-lowest p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-on-surface">Student reach &amp; merit</h2>
+          <h2 className="text-lg font-bold text-on-surface">Student participation</h2>
           <p className="mt-1 text-sm text-secondary">
-            Students joining KTR activities, grouped by the college listed in their registration.
+            Activity registrations and merit allocation across approved activities.
           </p>
         </div>
         <span className="material-symbols-outlined rounded-xl bg-surface-container-low p-2 text-primary" aria-hidden="true">workspace_premium</span>
       </div>
 
-      <div className="mt-6 grid items-center gap-6 md:grid-cols-[220px_1fr]">
-        <div className="mx-auto w-full max-w-[220px]">
-          <svg
-            aria-label={`Activity registrations by college, ${total.toLocaleString()} total`}
-            className="w-full overflow-visible"
-            role="group"
-            viewBox="0 0 200 200"
-          >
-            {slices.map((slice) => (
-              slice.path && (
-                <path
-                  aria-label={`${slice.label}: ${slice.registrations.toLocaleString()} registrations, ${Number(data[slice.key]?.meritPoints || 0).toLocaleString()} merit points`}
-                  className="cursor-pointer outline-none transition-opacity hover:opacity-80 focus-visible:opacity-80"
-                  d={slice.path}
-                  fill={slice.color}
-                  key={slice.key}
-                  onBlur={() => setActiveGroup(null)}
-                  onFocus={() => setActiveGroup(slice.key)}
-                  onMouseEnter={() => setActiveGroup(slice.key)}
-                  onMouseLeave={() => setActiveGroup(null)}
-                  role="img"
-                  stroke="white"
-                  strokeWidth="2"
-                  tabIndex={0}
-                >
-                  <title>{`${slice.label}: ${slice.registrations.toLocaleString()} registrations`}</title>
-                </path>
-              )
-            ))}
-            {!total && (
-              <>
-                <circle cx={center} cy={center} r={radius} fill="#e2e8f0" />
-                <text fill="#526174" fontSize="12" textAnchor="middle" x={center} y={center + 4}>No registrations</text>
-              </>
-            )}
-          </svg>
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <div className="rounded-xl bg-surface-container-low p-5">
+          <p className="text-sm text-secondary">Activity registrations</p>
+          <p className="mt-2 text-3xl font-bold text-on-surface">{Number(data.registrations || 0).toLocaleString()}</p>
         </div>
-
-        <div>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="font-semibold text-on-surface">Registration mix</h3>
-            <span className="text-xs text-secondary">{total.toLocaleString()} total</span>
-          </div>
-          <div className="space-y-3">
-            {slices.map((slice) => {
-              const share = total ? (slice.registrations / total) * 100 : 0;
-
-              return (
-                <div className="flex items-center justify-between gap-3" key={slice.key}>
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className={`h-3 w-3 shrink-0 rounded-sm ${slice.accent}`} aria-hidden="true" />
-                    <span className="truncate text-sm text-on-surface-variant">{slice.label}</span>
-                  </div>
-                  <span className="whitespace-nowrap text-sm font-semibold text-on-surface">
-                    {slice.registrations.toLocaleString()} <span className="font-normal text-secondary">({share.toFixed(1)}%)</span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <div className={`mt-4 min-h-16 rounded-lg border border-surface-container bg-surface-container-low px-4 py-3 ${activeMetric ? 'visible' : 'invisible'}`} aria-live="polite" role="status">
-            {activeMetric && (
-              <>
-                <p className="font-semibold text-on-surface">{activeMetric.label} · {activeShare}%</p>
-                <p className="mt-1 text-sm text-on-surface-variant">
-                  {activeMetric.registrations.toLocaleString()} activity registrations · {Number(data[activeMetric.key]?.meritPoints || 0).toLocaleString()} merit points allocated
-                </p>
-              </>
-            )}
-          </div>
+        <div className="rounded-xl bg-surface-container-low p-5">
+          <p className="text-sm text-secondary">Merit points allocated</p>
+          <p className="mt-2 text-3xl font-bold text-on-surface">{Number(data.meritPoints || 0).toLocaleString()}</p>
         </div>
       </div>
-
-      {data.otherColleges?.length > 0 && (
-        <div className="mt-5 border-t border-surface-container pt-4">
-          <h3 className="text-sm font-semibold text-on-surface">Other colleges represented</h3>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {data.otherColleges.map((college) => (
-              <span className="rounded-full bg-surface-container-low px-3 py-1.5 text-xs text-on-surface-variant" key={college.name}>
-                {college.name} <strong className="ml-1 text-on-surface">{Number(college.registrations).toLocaleString()}</strong>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
       <p className="mt-4 text-xs text-secondary">
         Registration counts represent activity sign-ups; a student may be counted for more than one activity.
       </p>
@@ -434,12 +325,12 @@ export default function AnalyticsDashboard({
   recentApplications,
   snapshots,
   links,
-  studentReach = null,
+  studentParticipationSummary = null,
   showRecentApplications = true,
 }) {
   const [selectedStatus, setSelectedStatus] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(null);
-  const insightsLayout = studentReach && !showRecentApplications
+  const insightsLayout = studentParticipationSummary && !showRecentApplications
     ? 'grid gap-6 xl:grid-cols-[1.3fr_0.7fr]'
     : showRecentApplications
       ? 'grid gap-6 lg:grid-cols-[1.4fr_1fr]'
@@ -483,7 +374,7 @@ export default function AnalyticsDashboard({
         </div>
 
         <div className={insightsLayout}>
-          {studentReach && <StudentReach data={studentReach} />}
+          {studentParticipationSummary && <StudentParticipationSummary data={studentParticipationSummary} />}
           {showRecentApplications && (
             <RecentApplications applications={recentApplications} selectedStatus={selectedStatus} />
           )}

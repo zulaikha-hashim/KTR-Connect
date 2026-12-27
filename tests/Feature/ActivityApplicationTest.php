@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
+use App\Models\ResidentialRecord;
+use App\Models\Student;
 use App\Models\User;
 use App\Mail\ActivityApplicationDecision;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -29,18 +32,26 @@ class ActivityApplicationTest extends TestCase
 
     public function test_staff_page_loads_applications_from_the_database(): void
     {
+        $staff = User::factory()->create(['role' => 'staff']);
         ActivityApplication::create([
-            'felo_id' => $this->admin->id,
+            'felo_id' => $staff->id,
             'activity_name' => 'Database Activity',
             'status' => 'pending',
         ]);
 
-        $this->get('/')
+        $this->actingAs($staff)
+            ->get('/')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('ActivityApplication')
                 ->has('applications', 1)
                 ->where('applications.0.activity_name', 'Database Activity'));
+    }
+
+    public function test_admin_visiting_root_is_redirected_to_the_admin_dashboard(): void
+    {
+        $this->get('/')
+            ->assertRedirect(route('admin.dashboard'));
     }
 
     public function test_authenticated_felo_only_sees_their_activity_applications(): void
@@ -107,6 +118,162 @@ class ActivityApplicationTest extends TestCase
                 ->where('participations.data.0.student_name', 'Participant Student'));
     }
 
+    public function test_felo_student_list_paginates_ten_records_per_page(): void
+    {
+        $felo = User::factory()->create(['role' => 'staff']);
+        $application = ActivityApplication::create([
+            'felo_id' => $felo->id,
+            'activity_name' => 'Paginated Activity',
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'status' => 'approved',
+        ]);
+
+        foreach (range(1, 11) as $index) {
+            ActivityParticipation::create([
+                'activity_application_id' => $application->id,
+                'academic_year' => '2026/2027',
+                'semester' => 1,
+                'student_id' => sprintf('A23CS%04d', $index),
+                'student_name' => sprintf('Student %02d', $index),
+                'role' => 'Participant',
+                'merit_allocation' => 0,
+            ]);
+        }
+
+        $this->actingAs($felo)
+            ->get(route('activity-applications.students', $application))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('participations.data', 10)
+                ->where('participations.total', 11)
+                ->where('participations.current_page', 1));
+
+        $this->actingAs($felo)
+            ->get(route('activity-applications.students', [$application, 'page' => 2]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('participations.data', 1)
+                ->where('participations.current_page', 2)
+                ->where('participations.data.0.student_name', 'Student 11'));
+    }
+
+    public function test_felo_can_manually_add_a_student_with_an_active_account(): void
+    {
+        $felo = User::factory()->create(['role' => 'staff']);
+        $application = ActivityApplication::create([
+            'felo_id' => $felo->id,
+            'activity_name' => 'Manual Add Activity',
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'status' => 'approved',
+        ]);
+        Student::query()->create([
+            'student_id' => 'A23CS0003',
+            'name' => 'Manual Student',
+            'gender' => 'female',
+            'ic_number' => '030303-03-0303',
+        ]);
+        User::factory()->create([
+            'role' => 'student',
+            'student_id' => 'A23CS0003',
+            'name' => 'Manual Student Account',
+            'email' => 'manual.student@example.test',
+            'account_status' => 'active',
+        ]);
+        $otherApplication = ActivityApplication::create([
+            'felo_id' => $felo->id,
+            'activity_name' => 'Other Activity',
+            'academic_year' => '2025/2026',
+            'semester' => 2,
+            'status' => 'approved',
+        ]);
+        ActivityParticipation::create([
+            'activity_application_id' => $otherApplication->id,
+            'academic_year' => '2025/2026',
+            'semester' => 2,
+            'student_id' => 'A23CS0003',
+            'student_name' => 'Manual Student Account',
+            'phone_number' => '0123456789',
+            'role' => 'Participant',
+            'merit_allocation' => 0,
+        ]);
+
+        $this->actingAs($felo)
+            ->post(route('activity-applications.students.store', $application), [
+                'student_id' => ' a23cs0003 ',
+                'role' => 'MT',
+            ])
+            ->assertRedirect(route('activity-applications.students', $application))
+            ->assertSessionHas('success', 'Manual Student Account was added to the activity.');
+
+        $this->assertDatabaseHas('activity_participations', [
+            'activity_application_id' => $application->id,
+            'student_id' => 'A23CS0003',
+            'student_name' => 'Manual Student Account',
+            'gender' => 'female',
+            'ic_number' => '030303-03-0303',
+            'phone_number' => '0123456789',
+            'role' => 'MT',
+            'merit_allocation' => 0,
+        ]);
+
+        DB::table('activity_participations')
+            ->where('activity_application_id', $application->id)
+            ->where('student_id', 'A23CS0003')
+            ->update([
+                'gender' => null,
+                'ic_number' => null,
+                'phone_number' => null,
+            ]);
+
+        $this->actingAs($felo)
+            ->get(route('activity-applications.students', $application))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('application.status', 'approved')
+                ->where('roleCounts.MT', 1)
+                ->where('participations.data.0.student_name', 'Manual Student Account')
+                ->where('participations.data.0.gender', 'female')
+                ->where('participations.data.0.ic_number', '030303-03-0303')
+                ->where('participations.data.0.phone_number', '0123456789')
+                ->where('participations.data.0.role', 'MT'));
+
+        $this->actingAs($felo)
+            ->post(route('activity-applications.students.store', $application), [
+                'student_id' => 'A23CS0003',
+                'role' => 'MT',
+            ])
+            ->assertSessionHasErrors([
+                'student_id' => 'This student is already listed for the activity.',
+            ]);
+    }
+
+    public function test_manual_student_add_requires_an_active_student_account(): void
+    {
+        $felo = User::factory()->create(['role' => 'staff']);
+        $application = ActivityApplication::create([
+            'felo_id' => $felo->id,
+            'activity_name' => 'Manual Add Activity',
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'status' => 'approved',
+        ]);
+        $studentCount = User::query()->count();
+
+        $this->actingAs($felo)
+            ->post(route('activity-applications.students.store', $application), [
+                'student_id' => 'MISSING001',
+                'role' => 'Participant',
+            ])
+            ->assertSessionHasErrors([
+                'student_id' => 'Student account not found or inactive. Contact an administrator to verify the matric number or create/activate the account.',
+            ]);
+
+        $this->assertSame($studentCount, User::query()->count());
+        $this->assertDatabaseMissing('activity_participations', [
+            'activity_application_id' => $application->id,
+            'student_id' => 'MISSING001',
+        ]);
+    }
+
     public function test_felo_cannot_view_another_felos_student_list(): void
     {
         $application = ActivityApplication::create([
@@ -118,6 +285,33 @@ class ActivityApplicationTest extends TestCase
         $this->actingAs(User::factory()->create())
             ->get("/activity-applications/{$application->id}/students")
             ->assertForbidden();
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('activity-applications.students.store', $application), [
+                'student_id' => 'A23CS0003',
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_student_list_and_csv_are_unavailable_before_application_approval(): void
+    {
+        $felo = User::factory()->create(['role' => 'staff']);
+
+        foreach (['pending', 'rejected', 'draft'] as $status) {
+            $application = ActivityApplication::create([
+                'felo_id' => $felo->id,
+                'activity_name' => ucfirst($status) . ' Activity',
+                'status' => $status,
+            ]);
+
+            $this->actingAs($felo)
+                ->get(route('activity-applications.students', $application))
+                ->assertForbidden();
+
+            $this->actingAs($felo)
+                ->get(route('activity-applications.students.csv', $application))
+                ->assertForbidden();
+        }
     }
 
     public function test_felo_can_download_csv_for_all_students_in_their_activity(): void
@@ -151,8 +345,10 @@ class ActivityApplicationTest extends TestCase
         $response
             ->assertOk()
             ->assertDownload('my-activity-students.csv');
-        $this->assertStringContainsString('Participant Student', $response->streamedContent());
-        $this->assertStringContainsString('MT Student', $response->streamedContent());
+        $csv = $response->streamedContent();
+        $this->assertStringContainsString('Participant Student', $csv);
+        $this->assertStringContainsString('MT Student', $csv);
+        $this->assertStringNotContainsString('Current College', $csv);
     }
 
     public function test_felo_cannot_download_another_felos_student_csv(): void
@@ -165,6 +361,47 @@ class ActivityApplicationTest extends TestCase
 
         $this->actingAs(User::factory()->create())
             ->get("/activity-applications/{$application->id}/students/csv")
+            ->assertForbidden();
+    }
+
+    public function test_felo_can_view_uploaded_paperwork_from_application_details(): void
+    {
+        Storage::fake('local');
+        $felo = User::factory()->create(['role' => 'staff']);
+        $application = ActivityApplication::create([
+            'felo_id' => $felo->id,
+            'activity_name' => 'Paperwork Activity',
+            'status' => 'pending',
+        ]);
+        Storage::disk('local')->put('activity-proposals/proposal.pdf', '%PDF-1.4 proposal');
+        Storage::disk('local')->put('activity-proposals/supporting.pdf', '%PDF-1.4 supporting');
+        $application->update(['proposal_document_path' => 'activity-proposals/proposal.pdf']);
+        $application->paperworkDocuments()->create([
+            'original_name' => 'supporting.pdf',
+            'file_path' => 'activity-proposals/supporting.pdf',
+        ]);
+
+        $this->actingAs($felo)
+            ->get('/')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('applications.0.paperwork_document_count', 2)
+                ->has('applications.0.paperwork_files', 2)
+                ->where('applications.0.paperwork_files.0.name', 'proposal.pdf')
+                ->where('applications.0.paperwork_files.1.name', 'supporting.pdf'));
+
+        foreach ([
+            route('activity-applications.document', $application),
+            route('activity-applications.document-file', [
+                'application' => $application->id,
+                'document' => $application->paperworkDocuments()->first()->id,
+            ]),
+        ] as $url) {
+            $response = $this->get($url)->assertOk();
+            $this->assertStringContainsString('inline', $response->headers->get('content-disposition'));
+        }
+
+        $this->actingAs(User::factory()->create(['role' => 'staff']))
+            ->get(route('activity-applications.document', $application))
             ->assertForbidden();
     }
 
@@ -208,13 +445,155 @@ class ActivityApplicationTest extends TestCase
 
     public function test_admin_dashboard_renders_analytics_separately_from_the_review_queue(): void
     {
+        User::factory()->create([
+            'role' => 'staff',
+            'name' => 'Dashboard Staff',
+            'email' => 'dashboard.staff@example.test',
+        ]);
+        Student::query()->create([
+            'student_id' => 'KTR-DASH-001',
+            'name' => 'Dashboard Student',
+        ]);
+        User::factory()->create([
+            'role' => 'student',
+            'student_id' => 'KTR-DASH-001',
+            'account_status' => 'active',
+        ]);
+        ResidentialRecord::query()->create([
+            'student_id' => 'KTR-DASH-001',
+            'academic_session' => '2026/2027',
+            'semester' => 1,
+            'residential_status' => 'resident',
+            'confirmed_at' => now(),
+        ]);
+        $syncTimestamp = now()->startOfSecond();
+        DB::table('sync_logs')->insert([
+            'source' => 'admin_residential_record_entry',
+            'started_at' => $syncTimestamp,
+            'completed_at' => $syncTimestamp,
+            'result_counts' => json_encode(['received' => 1, 'created' => 1, 'updated' => 0]),
+            'status' => 'completed',
+            'created_at' => $syncTimestamp,
+            'updated_at' => $syncTimestamp,
+        ]);
+        DB::table('sync_logs')->insert([
+            'source' => 'admin_residential_record_entry',
+            'started_at' => $syncTimestamp->copy()->addMinutes(10),
+            'completed_at' => $syncTimestamp->copy()->addMinutes(10),
+            'result_counts' => json_encode(['received' => 99, 'created' => 99, 'updated' => 0]),
+            'status' => 'completed',
+            'created_at' => $syncTimestamp->copy()->subMinute(),
+            'updated_at' => $syncTimestamp->copy()->subMinute(),
+        ]);
+        DB::table('activity_logs')->insert([
+            'user_id' => $this->admin->id,
+            'action_type' => 'residential_record_received',
+            'description' => 'Received resident residential record for KTR-DASH-001.',
+            'logged_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $this->get(route('admin.dashboard'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Admin/Dashboard')
             ->where('metrics.totalApplications', 0)
+            ->where('metrics.totalStudentAccounts', 1)
+            ->where('metrics.totalStaffAccounts', 1)
+            ->where('metrics.activeStudentAccounts', 1)
+            ->has('staffAccounts', 1)
+            ->where('staffAccounts.0.name', 'Dashboard Staff')
+            ->where('metrics.residentialRecords', 1)
+            ->where('metrics.newResidents', 1)
             ->where('statusCounts.pending', 0)
-            ->where('studentReach.ktr.registrations', 0));
+            ->where('studentParticipationSummary.registrations', 0)
+            ->where('recentActivity.0.action', 'Received resident residential record for KTR-DASH-001.')
+            ->has('residentialSyncLog', 1)
+            ->where('residentialSyncLog.0.result_counts.received', 1)
+            ->where('residentialSyncLog.0.completed_at', $syncTimestamp->toIso8601String())
+            ->where('metrics.latestResidentialSyncAt', $syncTimestamp->toIso8601String()));
+    }
+
+    public function test_admin_can_browse_paginated_residential_sync_history_by_creation_time(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $baseTime = now()->startOfSecond();
+
+        foreach (range(1, 21) as $index) {
+            $createdAt = $baseTime->copy()->addSeconds($index);
+            DB::table('sync_logs')->insert([
+                'source' => 'admin_residential_record_entry',
+                'started_at' => $baseTime->copy()->subMinutes($index),
+                'completed_at' => $baseTime->copy()->subMinutes($index),
+                'result_counts' => json_encode(['received' => $index]),
+                'status' => 'completed',
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->get(route('admin.residential-sync-logs.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/ResidentialSyncLogs')
+                ->has('logs.data', 20)
+                ->where('logs.total', 21)
+                ->where('logs.data.0.result_counts.received', 21));
+
+        $this->actingAs($admin)
+            ->get(route('admin.residential-sync-logs.index', ['page' => 2]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('logs.data', 1)
+                ->where('logs.current_page', 2)
+                ->where('logs.data.0.result_counts.received', 1));
+    }
+
+    public function test_admin_dashboard_shows_activity_from_the_last_three_days(): void
+    {
+        $baseTime = now()->startOfSecond();
+
+        foreach (range(1, 7) as $index) {
+            $loggedAt = $baseTime->copy()->addSeconds($index);
+            DB::table('activity_logs')->insert([
+                'action_type' => 'test_activity',
+                'description' => "Activity {$index}",
+                'logged_at' => $loggedAt,
+                'created_at' => $loggedAt,
+                'updated_at' => $loggedAt,
+            ]);
+        }
+
+        $outsideRange = $baseTime->copy()->subDays(4);
+        DB::table('activity_logs')->insert([
+            'action_type' => 'test_activity',
+            'description' => 'Old activity',
+            'logged_at' => $outsideRange,
+            'created_at' => $outsideRange,
+            'updated_at' => $outsideRange,
+        ]);
+
+        $this->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('recentActivity', 7)
+                ->where('recentActivity.0.action', 'Activity 7')
+                ->where('recentActivity.6.action', 'Activity 1'));
+    }
+
+    public function test_admin_dashboard_counts_staff_accounts_by_status(): void
+    {
+        User::factory()->create(['role' => 'staff', 'account_status' => 'active']);
+        User::factory()->create(['role' => 'staff', 'account_status' => 'inactive']);
+        User::factory()->create(['role' => 'staff', 'account_status' => 'deactivated']);
+
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('metrics.totalStaffAccounts', 3)
+                ->where('metrics.activeStaffAccounts', 1)
+                ->where('metrics.inactiveStaffAccounts', 1)
+                ->where('metrics.deactivatedStaffAccounts', 1));
     }
 
     public function test_valid_application_is_saved_and_submitted_for_approval(): void

@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import AppLayout from '../Components/AppLayout';
 import Chatbot from './Chatbot';
+import { formatActivityDateRange, formatActivityDateTime } from './activityDateTime';
 
 const adminNavigation = [
   {
@@ -145,7 +146,7 @@ function toReviewApplication(application) {
     title: application.activity_name || 'Untitled draft',
     directorName: application.director_name || 'Not provided',
     submitted: formatDate(application.created_at),
-    dates: `${formatDate(application.start_at, { dateStyle: 'medium', timeStyle: 'short' })} – ${formatDate(application.end_at, { dateStyle: 'medium', timeStyle: 'short' })}`,
+    dates: `${formatActivityDateTime(application.start_at, 'Not provided')} – ${formatActivityDateTime(application.end_at, 'Not provided')}`,
     submitter: organizationNames[application.organization] || application.organization || 'Organization not specified',
     role: 'Club Name',
   };
@@ -344,7 +345,7 @@ export default function Admin({
         setToast({
           status: 'approved',
           title: `${deleteApplication.reference} moved to deleted items`,
-          message: 'The application record and paperwork are retained.',
+          message: 'The application record and approval letters are retained.',
         });
       },
       onError: (errors) => {
@@ -421,7 +422,7 @@ export default function Admin({
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2 rounded-lg bg-surface-container-lowest px-3 py-1.5 text-on-surface shadow-sm">
-              <span className="font-label-md text-label-md text-secondary">Total Paperwork</span>
+              <span className="font-label-md text-label-md text-secondary">Total Approval Letters</span>
               <span className="font-headline-sm text-headline-sm font-bold">{applications.length}</span>
             </div>
             <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-amber-900 shadow-sm">
@@ -551,7 +552,7 @@ export default function Admin({
             <div className="flex items-center justify-between px-space-lg pb-space-md">
               <div>
                 <h2 className="font-headline-sm text-headline-sm text-on-surface">Submitted Activity Applications</h2>
-                <p className="font-body-sm text-body-sm text-secondary">Select a row to review the application and its paperwork.</p>
+                <p className="font-body-sm text-body-sm text-secondary">Select a row to review the application and its approval letters.</p>
               </div>
               <span className="font-code text-code text-secondary">{visibleApplications.length} records</span>
             </div>
@@ -681,10 +682,9 @@ export default function Admin({
                 ['Director name', detailsApplication.directorName],
                 ['Semester', detailsApplication.semester ? `Semester ${detailsApplication.semester}` : 'Not provided'],
                 ['Sesi', detailsApplication.academic_year || 'Not provided'],
-                ['Start', formatDate(detailsApplication.start_at, { dateStyle: 'medium', timeStyle: 'short' })],
-                ['End', formatDate(detailsApplication.end_at, { dateStyle: 'medium', timeStyle: 'short' })],
-              ].map(([label, value]) => (
-                <div className="min-w-0 rounded-lg bg-surface-container-low p-space-md" key={label}>
+                ['Activity date', formatActivityDateRange(detailsApplication.start_at, detailsApplication.end_at, 'Not provided'), 'sm:col-span-2'],
+              ].map(([label, value, className = '']) => (
+                <div className={`min-w-0 rounded-lg bg-surface-container-low p-space-md ${className}`} key={label}>
                   <p className="font-label-sm text-label-sm text-secondary">{label}</p>
                   <p className="mt-0.5 font-body-md text-body-md font-semibold text-on-surface">{value}</p>
                 </div>
@@ -702,7 +702,7 @@ export default function Admin({
                 </p>
               </div>
               <div className="min-w-0 rounded-lg bg-surface-container-low p-space-md sm:col-span-2">
-                <p className="font-label-sm text-label-sm font-semibold text-on-surface">Uploaded paperwork</p>
+                <p className="font-label-sm text-label-sm font-semibold text-on-surface">Uploaded approval letters</p>
                 {detailsApplication.paperwork_files?.length ? (
                   <ul className="mt-2 space-y-2">
                     {detailsApplication.paperwork_files.map((file) => (
@@ -719,7 +719,7 @@ export default function Admin({
                     ))}
                   </ul>
                 ) : (
-                  <p className="mt-1 font-body-md text-body-md text-secondary">No paperwork files uploaded.</p>
+                  <p className="mt-1 font-body-md text-body-md text-secondary">No approval letters uploaded.</p>
                 )}
               </div>
               {detailsApplication.review_notes && (
@@ -808,7 +808,7 @@ export default function Admin({
                   Move application to deleted items?
                 </h2>
                 <p className="mt-1 font-body-sm text-body-sm text-secondary">
-                  {deleteApplication.title} will be hidden from the review list. Its record and uploaded paperwork will be retained.
+                  {deleteApplication.title} will be hidden from the review list. Its record and uploaded approval letters will be retained.
                 </p>
               </div>
               <button

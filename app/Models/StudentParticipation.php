@@ -19,7 +19,6 @@ class StudentParticipation extends Model
         'ic_number',
         'phone_number',
         'faculty',
-        'current_college',
         'student_email',
     ];
 

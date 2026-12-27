@@ -1,7 +1,10 @@
 <?php
 
 use App\Http\Controllers\ActivityApplicationController;
+use App\Http\Controllers\Admin\AccountManagementController;
+use App\Http\Controllers\Admin\ResidentialRecordSyncLogController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\ChatbotInfoController;
 use App\Http\Controllers\Admin\StudentParticipationUploadController;
 use App\Http\Controllers\Admin\Hostel\HostelInventoryController;
@@ -17,26 +20,37 @@ use App\Http\Controllers\MeritReportController;
 use App\Http\Controllers\PicDirectoryController;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
+use App\Models\AccountStatusHistory;
 use App\Models\BusSchedule;
 use App\Models\ChatbotInfo;
 use App\Models\ChatbotInfoLog;
 use App\Models\ChatbotInfoVersion;
 use App\Models\HostelBed;
+use App\Models\HostelAuditLog;
 use App\Models\HostelReservation;
 use App\Models\HostelRoom;
 use App\Models\PicDirectory;
+use App\Models\ResidentialRecord;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
-use App\Support\ActivityStudentReachMetrics;
+use App\Models\User;
+use App\Support\ActivityParticipationMetrics;
+use App\Support\ResidentMeritLeaderboard;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use App\Http\Controllers\BusScheduleController;
 use App\Http\Controllers\StudentParticipationController;
 
 Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
 Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
+Route::get('/forgot-password', [PasswordResetController::class, 'createRequest'])->name('password.request');
+Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->name('password.email');
+Route::get('/reset-password/{token}', [PasswordResetController::class, 'createResetForm'])->name('password.reset');
+Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
 Route::get('/dashboard', [AuthenticatedSessionController::class, 'redirectToDashboard'])
     ->middleware('auth')
     ->name('dashboard');
@@ -45,20 +59,40 @@ Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
     ->name('logout');
 
 Route::get('/student/dashboard', function (Request $request) {
-    return Inertia::render('Student/Dashboard', [
-        'activities' => ActivityApplication::query()
-            ->where('status', 'approved')
-            ->where('start_at', '>=', now())
-            ->orderBy('start_at')
+    $studentId = strtoupper(trim((string) $request->user()->student_id));
+    $activities = $studentId === ''
+        ? collect()
+        : ActivityParticipation::query()
+            ->whereRaw('UPPER(TRIM(student_id)) = ?', [$studentId])
+            ->with('activityApplication:id,activity_name,organization,start_at,venue,merit_tier,google_sheet_url')
+            ->orderByDesc('academic_year')
+            ->orderByDesc('semester')
+            ->orderByDesc('id')
             ->get([
                 'id',
-                'activity_name',
-                'organization',
-                'start_at',
-                'venue',
-                'merit_tier',
-                'google_sheet_url',
-            ]),
+                'activity_application_id',
+                'academic_year',
+                'semester',
+                'student_id',
+                'role',
+                'merit_allocation',
+            ])
+            ->map(fn (ActivityParticipation $participation) => [
+                'id' => $participation->id,
+                'activity_name' => $participation->activityApplication?->activity_name ?? 'Activity no longer available',
+                'organization' => $participation->activityApplication?->organization,
+                'start_at' => $participation->activityApplication?->start_at,
+                'venue' => $participation->activityApplication?->venue,
+                'merit_tier' => $participation->activityApplication?->merit_tier,
+                'google_sheet_url' => $participation->activityApplication?->google_sheet_url,
+                'academic_year' => $participation->academic_year,
+                'semester' => $participation->semester,
+                'participation_role' => $participation->role,
+                'merit_allocation' => $participation->merit_allocation,
+            ]);
+
+    return Inertia::render('Student/Dashboard', [
+        'activities' => $activities,
         'studentName' => $request->user()->name,
     ]);
 })->middleware(['auth', 'role:student'])->name('student.dashboard');
@@ -101,6 +135,7 @@ Route::get('/staff/dashboard', function (Request $request) {
         ->groupBy('status')
         ->pluck('total', 'status')
         ->all();
+    $residentMerit = ResidentMeritLeaderboard::forCurrentResidents();
 
     return Inertia::render('Staff/Dashboard', [
         'metrics' => [
@@ -108,8 +143,8 @@ Route::get('/staff/dashboard', function (Request $request) {
             'pendingApplications' => $statusCounts['pending'] ?? 0,
             'approvedActivities' => $statusCounts['approved'] ?? 0,
             'participationRecords' => StudentParticipation::query()->count(),
-            'committeeRecords' => StudentCommitteePosition::query()->count(),
         ],
+        'topMeritStudents' => $residentMerit->take(5)->values(),
         'applicationStatusCounts' => [
             'draft' => $statusCounts['draft'] ?? 0,
             'pending' => $statusCounts['pending'] ?? 0,
@@ -117,23 +152,67 @@ Route::get('/staff/dashboard', function (Request $request) {
             'rejected' => $statusCounts['rejected'] ?? 0,
         ],
         'recentApplications' => (clone $applications)
-            ->latest()
-            ->limit(5)
-            ->get(['id', 'activity_name', 'status', 'start_at', 'created_at']),
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->paginate(5, ['id', 'activity_name', 'status', 'start_at', 'created_at', 'updated_at'])
+            ->withQueryString(),
     ]);
 })->name('staff.dashboard');
 
+Route::get('/staff/student-merit', function () {
+    $allStudents = ResidentMeritLeaderboard::forCurrentResidents();
+    $perPage = 30;
+    $currentPage = LengthAwarePaginator::resolveCurrentPage();
+
+    return Inertia::render('Staff/MeritLeaderboard', [
+        'students' => new LengthAwarePaginator(
+            $allStudents->forPage($currentPage, $perPage)->values(),
+            $allStudents->count(),
+            $perPage,
+            $currentPage,
+            [
+                'path' => LengthAwarePaginator::resolveCurrentPath(),
+                'query' => request()->query(),
+            ],
+        ),
+    ]);
+})->name('staff.student-merit.index');
+
 Route::get('/', function (Request $request) {
+    if ($request->user()->role === 'admin') {
+        return redirect()->route('admin.dashboard');
+    }
+
     return Inertia::render('ActivityApplication', [
         'applications' => ActivityApplication::query()
             ->when($request->user(), fn ($query, $user) => $query->where('felo_id', $user->getAuthIdentifier()))
+            ->with('paperworkDocuments')
             ->withCount('paperworkDocuments')
             ->latest()
             ->get()
-            ->each(fn (ActivityApplication $application) => $application->setAttribute(
-                'paperwork_document_count',
-                $application->paperwork_documents_count + ($application->proposal_document_path ? 1 : 0),
-            )),
+            ->each(function (ActivityApplication $application) {
+                $files = $application->paperworkDocuments
+                    ->map(fn ($document) => [
+                        'name' => $document->original_name,
+                        'url' => route('activity-applications.document-file', [
+                            'application' => $application->id,
+                            'document' => $document->id,
+                        ]),
+                    ]);
+
+                if ($application->proposal_document_path) {
+                    $files->prepend([
+                        'name' => basename($application->proposal_document_path),
+                        'url' => route('activity-applications.document', $application),
+                    ]);
+                }
+
+                $application->setAttribute('paperwork_files', $files->values());
+                $application->setAttribute(
+                    'paperwork_document_count',
+                    $application->paperwork_documents_count + ($application->proposal_document_path ? 1 : 0),
+                );
+            }),
     ]);
 })->name('staff');
 
@@ -142,10 +221,32 @@ Route::post('/activity-applications', [ActivityApplicationController::class, 'st
 
 Route::patch('/activity-applications/{application}', [ActivityApplicationController::class, 'update'])
     ->name('activity-applications.update');
+Route::get('/activity-applications/{application}/document', [ActivityApplicationController::class, 'staffDocument'])
+    ->name('activity-applications.document');
+Route::get(
+    '/activity-applications/{application}/documents/{document}',
+    [ActivityApplicationController::class, 'staffDocumentFile'],
+)->whereNumber('document')
+    ->name('activity-applications.document-file');
 Route::get('/activity-applications/{application}/students', [ActivityApplicationController::class, 'students'])
     ->name('activity-applications.students');
+Route::post('/activity-applications/{application}/students', [ActivityApplicationController::class, 'storeStudent'])
+    ->name('activity-applications.students.store');
 Route::get('/activity-applications/{application}/students/csv', [ActivityApplicationController::class, 'studentsCsv'])
     ->name('activity-applications.students.csv');
+
+Route::get('/staff/students/upload', [StudentParticipationUploadController::class, 'create'])
+    ->name('staff.students.upload.create');
+Route::post('/staff/students/upload/preview', [StudentParticipationUploadController::class, 'preview'])
+    ->name('staff.students.upload.preview');
+Route::post('/staff/students/upload/registered', [StudentParticipationUploadController::class, 'addRegisteredStudent'])
+    ->name('staff.students.upload.registered');
+Route::post('/staff/students/upload', [StudentParticipationUploadController::class, 'store'])
+    ->name('staff.students.upload.store');
+Route::get('/staff/students/upload/rules', [StudentParticipationUploadController::class, 'rules'])
+    ->name('staff.students.upload.rules');
+Route::patch('/staff/students/{participation}', [StudentParticipationUploadController::class, 'update'])
+    ->name('staff.students.update');
 
 });
 
@@ -207,6 +308,151 @@ Route::get('/admin/dashboard', function () {
                         ->where('hold_expires_at', '>', now());
                 });
         });
+    $studentAccounts = User::query()->where('role', 'student');
+    $accountStatusCounts = (clone $studentAccounts)
+        ->selectRaw('account_status, COUNT(*) as aggregate')
+        ->groupBy('account_status')
+        ->pluck('aggregate', 'account_status');
+    $staffAccounts = User::query()->where('role', 'staff');
+    $staffAccountStatusCounts = (clone $staffAccounts)
+        ->selectRaw('account_status, COUNT(*) as aggregate')
+        ->groupBy('account_status')
+        ->pluck('aggregate', 'account_status');
+
+    $residentialRecords = ResidentialRecord::query()->whereNotNull('confirmed_at');
+    $toIso8601 = static fn (?string $timestamp): ?string => $timestamp
+        ? \Illuminate\Support\Carbon::parse($timestamp, config('app.timezone'))->toIso8601String()
+        : null;
+    $latestResidentialSync = DB::table('sync_logs')
+        ->where('source', 'admin_residential_record_entry')
+        ->orderByDesc('created_at')
+        ->orderByDesc('id')
+        ->first();
+    $recentSyncLogs = DB::table('sync_logs')
+        ->where('source', 'admin_residential_record_entry')
+        ->orderByDesc('created_at')
+        ->orderByDesc('id')
+        ->limit(1)
+        ->get()
+        ->map(fn ($log) => [
+            'id' => $log->id,
+            'source' => $log->source,
+            'status' => $log->status,
+            'started_at' => $toIso8601($log->started_at),
+            'completed_at' => $toIso8601($log->completed_at),
+            'result_counts' => $log->result_counts
+                ? json_decode($log->result_counts, true, 512, JSON_THROW_ON_ERROR)
+                : [],
+        ])
+        ->values();
+    $newResidents = ResidentialRecord::query()
+        ->where('residential_status', 'resident')
+        ->where('confirmed_at', '>=', now()->startOfMonth())
+        ->count();
+
+    $eligibleAccounts = (clone $studentAccounts)
+        ->whereIn('account_status', ['active', 'inactive'])
+        ->whereNotNull('student_id')
+        ->get(['student_id']);
+    $accountRecords = ResidentialRecord::query()
+        ->whereNotNull('confirmed_at')
+        ->whereIn('student_id', $eligibleAccounts->pluck('student_id'))
+        ->get()
+        ->groupBy('student_id');
+    $approachingDeactivation = $eligibleAccounts->filter(function (User $account) use ($accountRecords) {
+        $records = $accountRecords->get($account->student_id, collect())
+            ->sortByDesc(function (ResidentialRecord $record) {
+                preg_match('/^(\d{4})\/\d{4}$/', $record->academic_session, $matches);
+
+                return ((int) ($matches[1] ?? 0) * 2) + $record->semester;
+            })
+            ->values();
+        $latest = $records->first();
+        $previous = $records->get(1);
+
+        if (
+            ! $latest
+            || $latest->residential_status !== 'non_resident'
+            || ! $latest->semester_completed_at
+        ) {
+            return false;
+        }
+
+        if (! $previous) {
+            return true;
+        }
+
+        preg_match('/^(\d{4})\/\d{4}$/', $latest->academic_session, $latestSession);
+        preg_match('/^(\d{4})\/\d{4}$/', $previous->academic_session, $previousSession);
+        $latestSequence = ((int) ($latestSession[1] ?? 0) * 2) + $latest->semester;
+        $previousSequence = ((int) ($previousSession[1] ?? 0) * 2) + $previous->semester;
+
+        return $previousSequence !== $latestSequence - 1
+            || $previous->residential_status !== 'non_resident'
+            || ! $previous->semester_completed_at;
+    })->count();
+
+    $activitySince = now()->subDays(3);
+    $recentActivity = collect();
+
+    DB::table('activity_logs')
+        ->leftJoin('users', 'activity_logs.user_id', '=', 'users.id')
+        ->where('activity_logs.logged_at', '>=', $activitySince)
+        ->orderByDesc('activity_logs.logged_at')
+        ->get([
+            'activity_logs.id',
+            'activity_logs.action_type',
+            'activity_logs.description',
+            'activity_logs.logged_at',
+            'users.name as user_name',
+        ])
+        ->each(function ($log) use ($recentActivity) {
+            $recentActivity->push([
+                'id' => 'activity-' . $log->id,
+                'user' => $log->user_name ?? 'System',
+                'action' => $log->description ?: str_replace('_', ' ', $log->action_type),
+                'date' => $log->logged_at,
+                'icon' => str_contains($log->action_type, 'residential') ? 'sync' : 'manage_accounts',
+            ]);
+        });
+
+    AccountStatusHistory::query()
+        ->with(['user:id,name,student_id', 'changedBy:id,name'])
+        ->where('effective_at', '>=', $activitySince)
+        ->latest('effective_at')
+        ->get()
+        ->each(function (AccountStatusHistory $change) use ($recentActivity) {
+                $studentName = $change->user?->name ?? 'Student account';
+                $recentActivity->push([
+                    'id' => 'account-' . $change->id,
+                    'user' => $change->changedBy?->name ?? 'System',
+                    'action' => "{$studentName} account changed from {$change->previous_status} to {$change->new_status}",
+                    'date' => $change->effective_at?->toIso8601String(),
+                    'icon' => 'manage_accounts',
+                ]);
+        });
+
+    HostelAuditLog::query()
+        ->with(['actor:id,name', 'bed.room.block'])
+        ->where('occurred_at', '>=', $activitySince)
+        ->latest('occurred_at')
+        ->get()
+        ->each(function (HostelAuditLog $log) use ($recentActivity) {
+                $room = $log->bed?->room?->room_number;
+                $recentActivity->push([
+                    'id' => 'hostel-' . $log->id,
+                    'user' => $log->actor?->name ?? 'System',
+                    'action' => ucfirst(str_replace('_', ' ', $log->action))
+                        . ($room ? " for room {$room}" : ''),
+                    'date' => $log->occurred_at?->toIso8601String(),
+                    'icon' => 'hotel',
+                ]);
+        });
+
+    $recentActivity = $recentActivity
+        ->filter(fn (array $activity) => $activity['date'] !== null)
+        ->sortByDesc('date')
+        ->values();
 
     return Inertia::render('Admin/Dashboard', [
         'metrics' => [
@@ -222,6 +468,19 @@ Route::get('/admin/dashboard', function () {
             'activeReservations' => (clone $activeReservations)->count(),
             'busSchedules' => BusSchedule::query()->count(),
             'picContacts' => PicDirectory::query()->count(),
+            'totalStudentAccounts' => (clone $studentAccounts)->count(),
+            'totalStaffAccounts' => (clone $staffAccounts)->count(),
+            'activeStudentAccounts' => (int) ($accountStatusCounts['active'] ?? 0),
+            'activeStaffAccounts' => (int) ($staffAccountStatusCounts['active'] ?? 0),
+            'inactiveStaffAccounts' => (int) ($staffAccountStatusCounts['inactive'] ?? 0),
+            'deactivatedStaffAccounts' => (int) ($staffAccountStatusCounts['deactivated'] ?? 0),
+            'inactiveAccounts' => (int) ($accountStatusCounts['inactive'] ?? 0),
+            'deactivatedAccounts' => (int) ($accountStatusCounts['deactivated'] ?? 0),
+            'approachingDeactivation' => $approachingDeactivation,
+            'newResidents' => $newResidents,
+            'latestResidentialSyncAt' => $toIso8601($latestResidentialSync?->completed_at),
+            'latestResidentialSyncStatus' => $latestResidentialSync?->status,
+            'residentialRecords' => (clone $residentialRecords)->count(),
         ],
         'statusCounts' => [
             'draft' => (int) ($statusCounts['draft'] ?? 0),
@@ -239,14 +498,45 @@ Route::get('/admin/dashboard', function () {
                 ];
             })
             ->values(),
-        'studentReach' => ActivityStudentReachMetrics::forApplications($applications),
+        'studentParticipationSummary' => ActivityParticipationMetrics::forApplications($applications),
+        'staffAccounts' => (clone $staffAccounts)
+            ->latest()
+            ->limit(5)
+            ->get(['id', 'name', 'email', 'account_status', 'created_at'])
+            ->map(fn (User $staff) => [
+                'id' => $staff->id,
+                'name' => $staff->name,
+                'email' => $staff->email,
+                'account_status' => $staff->account_status,
+                'created_at' => $staff->created_at?->toIso8601String(),
+            ]),
+        'recentActivity' => $recentActivity,
+        'residentialSyncLog' => $recentSyncLogs,
     ]);
 })->name('admin.dashboard');
+
+Route::get(
+    '/admin/residential-record-sync-logs',
+    [ResidentialRecordSyncLogController::class, 'index']
+)->name('admin.residential-sync-logs.index');
+
+Route::get('/admin/accounts', [AccountManagementController::class, 'index'])
+    ->name('admin.accounts.index');
+Route::post('/admin/accounts/staff', [AccountManagementController::class, 'storeStaffAccount'])
+    ->name('admin.accounts.staff.store');
+Route::post('/admin/accounts/residential-records', [AccountManagementController::class, 'storeResidentialRecord'])
+    ->name('admin.accounts.residential-records.store');
+Route::patch('/admin/accounts/{user}/status', [AccountManagementController::class, 'updateStatus'])
+    ->name('admin.accounts.status.update');
+Route::post('/admin/accounts/{user}/password-setup', [AccountManagementController::class, 'sendPasswordSetupLink'])
+    ->name('admin.accounts.password-setup');
 
 Route::get('/admin/students/upload', [StudentParticipationUploadController::class, 'create'])
     ->name('admin.students.upload.create');
 Route::post('/admin/students/upload/preview', [StudentParticipationUploadController::class, 'preview'])
     ->name('admin.students.upload.preview');
+Route::post('/admin/students/upload/registered', [StudentParticipationUploadController::class, 'addRegisteredStudent'])
+    ->name('admin.students.upload.registered');
 Route::post('/admin/students/upload', [StudentParticipationUploadController::class, 'store'])
     ->name('admin.students.upload.store');
 Route::get('/admin/students/upload/rules', [StudentParticipationUploadController::class, 'rules'])
