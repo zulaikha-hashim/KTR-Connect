@@ -74,14 +74,6 @@ Route::get('/student/dashboard', function (Request $request) {
             ->orderByDesc('id')
             ->get([
                 'id',
-                'activity_name',
-                'organization',
-                'start_at',
-                'venue',
-                'merit_tier',
-                'google_sheet_url',
-            ]),
-        'currentDuty' => app(StudentDutyRosterData::class)->currentAssignment(),
                 'activity_application_id',
                 'academic_year',
                 'semester',
@@ -105,6 +97,7 @@ Route::get('/student/dashboard', function (Request $request) {
 
     return Inertia::render('Student/Dashboard', [
         'activities' => $activities,
+        'currentDuty' => app(StudentDutyRosterData::class)->currentAssignment(),
         'studentName' => $request->user()->name,
     ]);
 })->middleware(['auth', 'role:student'])->name('student.dashboard');
