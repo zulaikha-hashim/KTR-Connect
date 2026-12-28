@@ -7,7 +7,6 @@ use App\Models\FellowDutyRoster;
 use App\Models\PicDirectory;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
 class StudentDutyRosterData
@@ -23,11 +22,17 @@ class StudentDutyRosterData
         $date ??= CarbonImmutable::now(config('app.timezone'))->startOfDay();
         $session = $this->currentSession();
 
-        if (! $session) {
-            return null;
+        if ($session) {
+            return $this->assignmentForSession($session, $date);
         }
 
-        return $this->assignmentForSession($session, $date);
+        $roster = $this->legacyRosterQuery()
+            ->whereDate('week_start_date', '<=', $date->toDateString())
+            ->whereDate('week_end_date', '>=', $date->toDateString())
+            ->orderByDesc('week_start_date')
+            ->first();
+
+        return $roster ? $this->formatAssignment($roster, $roster->academicSession) : null;
     }
 
     public function assignmentForSession(
@@ -50,10 +55,36 @@ class StudentDutyRosterData
         $session = $this->currentSession();
 
         if (! $session) {
+            $currentRoster = $this->legacyRosterQuery()
+                ->whereDate('week_start_date', '<=', $date->toDateString())
+                ->whereDate('week_end_date', '>=', $date->toDateString())
+                ->orderByDesc('week_start_date')
+                ->first();
+            $semesterLabel = $currentRoster?->semester_label
+                ?? $this->legacyRosterQuery()
+                    ->whereDate('week_start_date', '<=', $date->toDateString())
+                    ->orderByDesc('week_start_date')
+                    ->value('semester_label')
+                ?? $this->legacyRosterQuery()
+                    ->orderByDesc('week_start_date')
+                    ->value('semester_label');
+            $rosters = $semesterLabel
+                ? $this->legacyRosterQuery()
+                    ->where('semester_label', $semesterLabel)
+                    ->orderBy('academic_week')
+                    ->get()
+                : collect();
+
             return [
                 'academicSession' => null,
-                'currentAssignment' => null,
-                'semesterRoster' => [],
+                'currentAssignment' => $currentRoster
+                    ? $this->formatAssignment($currentRoster, $currentRoster->academicSession)
+                    : null,
+                'semesterLabel' => $semesterLabel,
+                'semesterRoster' => $rosters
+                    ->map(fn (FellowDutyRoster $roster) => $this->formatScheduleRow($roster, $date))
+                    ->values()
+                    ->all(),
                 'statusMessage' => 'No current academic session has been configured.',
             ];
         }
@@ -73,6 +104,7 @@ class StudentDutyRosterData
             'currentAssignment' => $currentRoster
                 ? $this->formatAssignment($currentRoster, $session)
                 : null,
+            'semesterLabel' => $session->name,
             'semesterRoster' => $rosters
                 ->map(fn (FellowDutyRoster $roster) => $this->formatScheduleRow($roster, $date))
                 ->values()
@@ -104,12 +136,20 @@ class StudentDutyRosterData
             });
     }
 
+    private function legacyRosterQuery(): Builder
+    {
+        return FellowDutyRoster::query()
+            ->with(['fellow', 'replacementFellow', 'standbyFellows'])
+            ->whereNull('academic_session_id');
+    }
+
     private function formatAssignment(FellowDutyRoster $roster, AcademicSession $session): array
     {
-        $primary = $roster->fellow_id
-            ? $this->formatPerson($roster->fellow, $roster, $roster->primary_status)
+        $primaryPerson = $roster->fellow;
+        $primary = $roster->fellow_id && $primaryPerson->exists
+            ? $this->formatPerson($primaryPerson, $roster, $roster->primary_status)
             : null;
-        $replacement = $roster->replacement_fellow_id
+        $replacement = $roster->replacement_fellow_id && $roster->replacementFellow->exists
             ? $this->formatPerson($roster->replacementFellow, $roster, $roster->replacement_status)
             : null;
         $standbys = $roster->standbyFellows
@@ -144,8 +184,17 @@ class StudentDutyRosterData
             }
         }
 
+        $legacyFellow = [
+            ...$primaryForDisplay,
+            'position' => $primaryForDisplay['role'],
+            'faculty_department' => $primaryPerson->exists
+                ? $primaryPerson->faculty_department
+                : null,
+        ];
+
         return [
             'academic_session' => $session->name,
+            'semester_label' => $roster->semester_label,
             'academic_week' => $roster->academic_week,
             'duty_period' => $roster->duty_period,
             'week_start_date' => $roster->week_start_date?->toDateString(),
@@ -166,17 +215,19 @@ class StudentDutyRosterData
             'emergency_hotline' => $roster->show_contact_details
                 ? $roster->emergency_hotline
                 : null,
+            'contact_authorized' => $roster->show_contact_details,
             'contact_details_visible' => $roster->show_contact_details,
+            'fellow' => $legacyFellow,
         ];
     }
 
     private function formatScheduleRow(FellowDutyRoster $roster, CarbonImmutable $date): array
     {
-        $assignment = $this->formatAssignment(
-            $roster,
-            $roster->academicSession,
-        );
+        $assignment = $this->formatAssignment($roster, $roster->academicSession);
         $isCurrent = $this->containsDate($roster, $date);
+        $standbyNames = collect($assignment['standby_personnel'])
+            ->map(fn (array $person) => $person['name'].' ('.$person['status'].')')
+            ->implode(', ');
 
         return [
             'id' => $roster->id,
@@ -184,13 +235,12 @@ class StudentDutyRosterData
             'duty_period' => $roster->duty_period,
             'week_start_date' => $assignment['week_start_date'],
             'week_end_date' => $assignment['week_end_date'],
-            'primary_fellow' => $assignment['primary_fellow']['name'] ?? 'Personnel no longer available',
+            'primary_fellow' => $assignment['primary_fellow']['name'],
             'primary_status' => $assignment['primary_status'],
             'replacement_fellow' => $assignment['replacement_fellow']['name'] ?? 'Not assigned',
             'replacement_status' => $assignment['replacement_status'],
-            'standby_personnel' => collect($assignment['standby_personnel'])
-                ->map(fn (array $person) => $person['name'].' ('.$person['status'].')')
-                ->implode(', '),
+            'standby_personnel' => $standbyNames,
+            'assigned_fellow' => $assignment['primary_fellow']['name'],
             'covered_blocks' => $assignment['assigned_blocks'],
             'contact_channel' => $this->contactChannel($roster),
             'duty_status' => $assignment['active_fellow']
@@ -209,6 +259,7 @@ class StudentDutyRosterData
         ?string $status,
     ): array {
         $data = [
+            'id' => $person->exists ? $person->id : null,
             'name' => $person->exists ? $person->name : 'Personnel no longer available',
             'role' => $person->role,
             'photo_url' => $person->photo_path
@@ -218,8 +269,16 @@ class StudentDutyRosterData
         ];
 
         if ($roster->show_contact_details && $person->exists) {
-            $data['email'] = $person->email;
-            $data['phone'] = $person->contact_number;
+            foreach ([
+                'email' => $person->email,
+                'phone' => $person->contact_number,
+                'whatsapp' => $person->whatsapp_number,
+                'faculty_department' => $person->faculty_department,
+            ] as $field => $value) {
+                if (filled($value)) {
+                    $data[$field] = $value;
+                }
+            }
         }
 
         return $data;
@@ -231,17 +290,30 @@ class StudentDutyRosterData
             return 'Contact KTR College Office';
         }
 
-        $channels = collect([
-            $roster->fellow?->email ? $roster->fellow->name.' · Email' : null,
-            $roster->fellow?->contact_number ? $roster->fellow->name.' · Phone' : null,
-            $roster->replacementFellow?->email ? $roster->replacementFellow->name.' · Email' : null,
-            $roster->replacementFellow?->contact_number ? $roster->replacementFellow->name.' · Phone' : null,
-            $roster->emergency_hotline ? 'Duty hotline' : null,
-        ])->filter()->unique();
+        $people = collect([
+            $roster->fellow,
+            $roster->replacementFellow,
+        ])->concat($roster->standbyFellows)
+            ->filter(fn (PicDirectory $person) => $person->exists);
+        $channels = [];
 
-        return $channels->isNotEmpty()
-            ? $channels->implode(' · ')
-            : 'Contact KTR College Office';
+        foreach ($people as $person) {
+            foreach ([
+                'email' => 'Email',
+                'contact_number' => 'Phone',
+                'whatsapp_number' => 'WhatsApp',
+            ] as $field => $label) {
+                if (filled($person->{$field})) {
+                    $channels[] = $person->name.' · '.$label;
+                }
+            }
+        }
+
+        if (filled($roster->emergency_hotline)) {
+            $channels[] = 'Duty hotline';
+        }
+
+        return $channels ? implode(' · ', array_unique($channels)) : 'Contact KTR College Office';
     }
 
     private function containsDate(FellowDutyRoster $roster, CarbonImmutable $date): bool

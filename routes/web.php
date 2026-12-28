@@ -20,6 +20,7 @@ use App\Http\Controllers\Student\Hostel\MyRoomController;
 use App\Http\Controllers\MeritReportController;
 
 use App\Http\Controllers\PicDirectoryController;
+use App\Http\Controllers\StudentOrganizationChartController;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
 use App\Models\AccountStatusHistory;
@@ -36,7 +37,6 @@ use App\Models\ResidentialRecord;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
 use App\Support\ActivityStudentReachMetrics;
-use App\Support\StudentDutyRosterData;
 use App\Models\User;
 use App\Support\ActivityParticipationMetrics;
 use App\Support\ResidentMeritLeaderboard;
@@ -62,49 +62,14 @@ Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
     ->middleware('auth')
     ->name('logout');
 
-Route::get('/student/dashboard', function (Request $request) {
-    $studentId = strtoupper(trim((string) $request->user()->student_id));
-    $activities = $studentId === ''
-        ? collect()
-        : ActivityParticipation::query()
-            ->whereRaw('UPPER(TRIM(student_id)) = ?', [$studentId])
-            ->with('activityApplication:id,activity_name,organization,start_at,venue,merit_tier,google_sheet_url')
-            ->orderByDesc('academic_year')
-            ->orderByDesc('semester')
-            ->orderByDesc('id')
-            ->get([
-                'id',
-                'activity_application_id',
-                'academic_year',
-                'semester',
-                'student_id',
-                'role',
-                'merit_allocation',
-            ])
-            ->map(fn (ActivityParticipation $participation) => [
-                'id' => $participation->id,
-                'activity_name' => $participation->activityApplication?->activity_name ?? 'Activity no longer available',
-                'organization' => $participation->activityApplication?->organization,
-                'start_at' => $participation->activityApplication?->start_at,
-                'venue' => $participation->activityApplication?->venue,
-                'merit_tier' => $participation->activityApplication?->merit_tier,
-                'google_sheet_url' => $participation->activityApplication?->google_sheet_url,
-                'academic_year' => $participation->academic_year,
-                'semester' => $participation->semester,
-                'participation_role' => $participation->role,
-                'merit_allocation' => $participation->merit_allocation,
-            ]);
-
-    return Inertia::render('Student/Dashboard', [
-        'activities' => $activities,
-        'currentDuty' => app(StudentDutyRosterData::class)->currentAssignment(),
-        'studentName' => $request->user()->name,
-    ]);
-})->middleware(['auth', 'role:student'])->name('student.dashboard');
-
-Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
-    ->middleware(['auth', 'role:student'])
-    ->name('student.duty-roster');
+Route::middleware(['auth', 'role:student'])->group(function () {
+    Route::get('/student/dashboard', [StudentOrganizationChartController::class, 'dashboard'])
+        ->name('student.dashboard');
+    Route::get('/student/organization-chart', [StudentOrganizationChartController::class, 'index'])
+        ->name('student.organization-chart');
+    Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
+        ->name('student.duty-roster');
+});
 
 Route::get('/student/merit', function (Request $request) {
     $participations = ActivityParticipation::query()
