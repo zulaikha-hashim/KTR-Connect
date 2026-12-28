@@ -259,6 +259,7 @@ class StudentDutyRosterData
         ?string $status,
     ): array {
         $data = [
+            'id' => $person->exists ? $person->id : null,
             'name' => $person->exists ? $person->name : 'Personnel no longer available',
             'role' => $person->role,
             'photo_url' => $person->photo_path
