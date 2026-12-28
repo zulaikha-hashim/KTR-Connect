@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from '@inertiajs/react';
 import AppLayout from '../Components/AppLayout';
+import { formatActivityDateTime } from './activityDateTime';
 
 const staffNavigation = [
   {
@@ -105,18 +106,6 @@ const statusStyles = {
   approved: 'bg-tertiary-fixed text-tertiary',
   rejected: 'bg-error-container text-error',
 };
-
-function formatDate(value) {
-  if (!value) return 'Not scheduled';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not scheduled';
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
-}
 
 function getReference(application) {
   const year = application.created_at ? new Date(application.created_at).getFullYear() : new Date().getFullYear();
@@ -322,8 +311,8 @@ export default function Staff({ applications = [] }) {
                       </td>
                       <td className="px-space-md py-4">
                         <div className="font-body-sm text-body-sm font-medium text-on-surface">
-                          {application.start_at ? formatDate(application.start_at) : 'Not scheduled'}
-                          {application.end_at ? ` – ${formatDate(application.end_at)}` : ''}
+                          {formatActivityDateTime(application.start_at)}
+                          {application.end_at ? ` – ${formatActivityDateTime(application.end_at)}` : ''}
                         </div>
                         <div className="mt-0.5 font-body-sm text-body-sm text-secondary">{application.venue || 'Venue not set'}</div>
                       </td>

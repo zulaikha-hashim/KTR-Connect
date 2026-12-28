@@ -17,7 +17,6 @@ class ActivityParticipation extends Model
         'ic_number',
         'phone_number',
         'faculty',
-        'current_college',
         'role',
         'student_email',
         'additional_data',

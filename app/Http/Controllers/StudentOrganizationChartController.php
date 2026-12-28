@@ -38,6 +38,20 @@ class StudentOrganizationChartController extends Controller
 
         return Inertia::render('Student/Dashboard', [
             'activities' => $activities,
+            'participationActivities' => $participations
+                ->map(fn (ActivityParticipation $participation) => [
+                    'id' => $participation->id,
+                    'activity_name' => $participation->activityApplication?->activity_name ?? 'Activity no longer available',
+                    'organization' => $participation->activityApplication?->organization,
+                    'start_at' => $participation->activityApplication?->start_at,
+                    'venue' => $participation->activityApplication?->venue,
+                    'google_sheet_url' => $participation->activityApplication?->google_sheet_url,
+                    'academic_year' => $participation->academic_year,
+                    'semester' => $participation->semester,
+                    'participation_role' => $participation->role,
+                    'merit_allocation' => $participation->merit_allocation,
+                ])
+                ->values(),
             'activitiesJoined' => $participations
                 ->pluck('activity_application_id')
                 ->filter()
@@ -100,7 +114,10 @@ class StudentOrganizationChartController extends Controller
         }
 
         $query = ActivityParticipation::query()
-            ->with('activityApplication:id,start_at');
+            ->with('activityApplication:id,activity_name,organization,start_at,venue,google_sheet_url')
+            ->orderByDesc('academic_year')
+            ->orderByDesc('semester')
+            ->orderByDesc('id');
 
         if ($studentId !== '' && $email !== '') {
             $query->where(function ($query) use ($studentId, $email) {
@@ -120,6 +137,7 @@ class StudentOrganizationChartController extends Controller
             'semester',
             'student_id',
             'student_email',
+            'role',
             'merit_allocation',
         ]);
     }

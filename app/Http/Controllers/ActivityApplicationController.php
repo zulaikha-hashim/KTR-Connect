@@ -7,6 +7,7 @@ use App\Mail\ActivityApplicationDecision;
 use App\Models\ActivityApplication;
 use App\Models\ActivityApplicationDocument;
 use App\Models\ActivityParticipation;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -44,7 +45,7 @@ class ActivityApplicationController extends Controller
             $path = $document->store('activity-proposals', 'local');
 
             if ($path === false) {
-                throw new RuntimeException('The paperwork document could not be stored.');
+                throw new RuntimeException('The approval letter document could not be stored.');
             }
 
             $application->update(['proposal_document_path' => $path]);
@@ -91,7 +92,7 @@ class ActivityApplicationController extends Controller
             ) {
                 if (!Storage::disk('local')->delete($application->proposal_document_path)) {
                     Storage::disk('local')->delete($path);
-                    throw new RuntimeException('The existing paperwork document could not be replaced.');
+                    throw new RuntimeException('The existing approval letter could not be replaced.');
                 }
             }
 
@@ -121,7 +122,7 @@ class ActivityApplicationController extends Controller
     private function activityStudentQuery(ActivityApplication $application)
     {
         $columns = ['id', 'activity_application_id', 'academic_year', 'semester', 'student_id',
-            'student_name', 'gender', 'ic_number', 'phone_number', 'faculty', 'current_college',
+            'student_name', 'gender', 'ic_number', 'phone_number', 'faculty',
             'role', 'student_email', 'merit_allocation', 'additional_data'];
         $admin = DB::table('activity_participations as ap')
             ->where('ap.activity_application_id', $application->id)
@@ -136,7 +137,7 @@ class ActivityApplicationController extends Controller
                         ->where('ap.activity_application_id', $application->id)
                         ->whereRaw('UPPER(TRIM(ap.student_id)) = UPPER(TRIM(sp.matric_number))');
                 })
-                ->selectRaw("CONCAT('{$prefix}-', sp.id) as id, sp.activity_application_id, ? as academic_year, ? as semester, sp.matric_number as student_id, sp.student_name, sp.gender, sp.ic_number, sp.phone_number, sp.faculty, sp.current_college, {$role} as role, sp.student_email, NULL as merit_allocation, NULL as additional_data", [$application->academic_year, $application->semester]);
+                ->selectRaw("CONCAT('{$prefix}-', sp.id) as id, sp.activity_application_id, ? as academic_year, ? as semester, sp.matric_number as student_id, sp.student_name, sp.gender, sp.ic_number, sp.phone_number, sp.faculty, {$role} as role, sp.student_email, NULL as merit_allocation, NULL as additional_data", [$application->academic_year, $application->semester]);
         };
         $committee = $staff('student_committee_positions', 'committee', "CASE WHEN sp.position = 'MT' THEN 'MT' ELSE 'Crew' END");
         $participation = $staff('student_participations', 'staff', "'Participant'")
@@ -145,21 +146,86 @@ class ActivityApplicationController extends Controller
                     ->where('cp.activity_application_id', $application->id)
                     ->whereRaw('UPPER(TRIM(cp.matric_number)) = UPPER(TRIM(sp.matric_number))');
             });
-        // Read-only derived table; prefixed IDs keep rows from different sources distinct.
-        return DB::query()->fromSub($admin->unionAll($committee)->unionAll($participation), 'activity_participations');
+        $activityRows = $admin->unionAll($committee)->unionAll($participation);
+        $phoneRecords = DB::table('activity_participations as activity_phone')
+            ->selectRaw("UPPER(TRIM(activity_phone.student_id)) as student_key, NULLIF(activity_phone.phone_number, '') as phone_number, activity_phone.updated_at, activity_phone.id")
+            ->whereNotNull('activity_phone.phone_number')
+            ->unionAll(
+                DB::table('student_participations as participation_phone')
+                    ->selectRaw("UPPER(TRIM(participation_phone.matric_number)) as student_key, NULLIF(participation_phone.phone_number, '') as phone_number, participation_phone.updated_at, participation_phone.id")
+                    ->whereNotNull('participation_phone.phone_number')
+            )
+            ->unionAll(
+                DB::table('student_committee_positions as committee_phone')
+                    ->selectRaw("UPPER(TRIM(committee_phone.matric_number)) as student_key, NULLIF(committee_phone.phone_number, '') as phone_number, committee_phone.updated_at, committee_phone.id")
+                    ->whereNotNull('committee_phone.phone_number')
+            );
+        $studentPhone = DB::query()
+            ->fromSub($phoneRecords, 'phone_records')
+            ->select('phone_records.phone_number')
+            ->whereRaw('phone_records.student_key = UPPER(TRIM(activity_students.student_id))')
+            ->orderByDesc('phone_records.updated_at')
+            ->orderByDesc('phone_records.id')
+            ->limit(1);
+
+        return DB::query()
+            ->fromSub($activityRows, 'activity_students')
+            ->leftJoin('users as student_accounts', function ($join) {
+                $join->on(
+                    DB::raw('UPPER(TRIM(student_accounts.student_id))'),
+                    '=',
+                    DB::raw('UPPER(TRIM(activity_students.student_id))'),
+                );
+            })
+            ->leftJoin('students as student_profiles', function ($join) {
+                $join->on(
+                    DB::raw('UPPER(TRIM(student_profiles.student_id))'),
+                    '=',
+                    DB::raw('UPPER(TRIM(activity_students.student_id))'),
+                );
+            })
+            ->leftJoin('hostel_student_profiles as hostel_profiles', function ($join) {
+                $join->on(
+                    DB::raw('UPPER(TRIM(hostel_profiles.matric_number))'),
+                    '=',
+                    DB::raw('UPPER(TRIM(activity_students.student_id))'),
+                );
+            })
+            ->select([
+                'activity_students.id',
+                'activity_students.activity_application_id',
+                'activity_students.academic_year',
+                'activity_students.semester',
+                'activity_students.student_id',
+                'activity_students.role',
+                'activity_students.merit_allocation',
+                'activity_students.additional_data',
+            ])
+            ->selectRaw('COALESCE(activity_students.student_name, student_accounts.name, student_profiles.name) as student_name')
+            ->selectRaw('COALESCE(activity_students.gender, student_profiles.gender, hostel_profiles.gender) as gender')
+            ->selectRaw('COALESCE(activity_students.ic_number, student_profiles.ic_number) as ic_number')
+            ->selectRaw(
+                'COALESCE(activity_students.phone_number, (' . $studentPhone->toSql() . ')) as phone_number',
+                $studentPhone->getBindings(),
+            )
+            ->selectRaw('COALESCE(activity_students.faculty, hostel_profiles.faculty) as faculty')
+            ->selectRaw('COALESCE(activity_students.student_email, student_accounts.email) as student_email');
     }
 
     public function students(Request $request, ActivityApplication $application): Response
     {
         $this->authorizeOwner($request, $application);
+        abort_unless($application->status === 'approved', 403);
+
         $validated = $request->validate([
             'role' => ['nullable', Rule::in(self::PARTICIPATION_ROLES)],
         ]);
         $role = $validated['role'] ?? null;
 
         $roleCounts = $this->activityStudentQuery($application)
-            ->selectRaw('role, COUNT(*) as aggregate')
-            ->groupBy('role')
+            ->select([])
+            ->selectRaw('activity_students.role as role, COUNT(*) as aggregate')
+            ->groupBy('activity_students.role')
             ->pluck('aggregate', 'role');
 
         return Inertia::render('ActivityApplicationStudents', [
@@ -169,27 +235,155 @@ class ActivityApplicationController extends Controller
                 'organization',
                 'academic_year',
                 'semester',
+                'status',
             ]),
             'selectedRole' => $role,
             'roleCounts' => collect(self::PARTICIPATION_ROLES)
                 ->mapWithKeys(fn (string $studentRole) => [$studentRole => (int) ($roleCounts[$studentRole] ?? 0)]),
             'participations' => $this->activityStudentQuery($application)
-                ->when($role, fn ($query) => $query->where('role', $role))
-                ->orderBy('student_name')->orderBy('id')
-                ->paginate(15)
+                ->when($role, fn ($query) => $query->where('activity_students.role', $role))
+                ->orderBy('activity_students.student_name')->orderBy('activity_students.id')
+                ->paginate(10)
                 ->withQueryString(),
         ]);
+    }
+
+    public function storeStudent(Request $request, ActivityApplication $application): RedirectResponse
+    {
+        $this->authorizeOwner($request, $application);
+        abort_unless($application->status === 'approved', 403);
+
+        $validated = $request->validate([
+            'student_id' => ['required', 'string', 'max:64'],
+            'role' => ['required', Rule::in(self::PARTICIPATION_ROLES)],
+        ]);
+        $studentId = Str::upper(trim($validated['student_id']));
+
+        $student = User::query()
+            ->with('student')
+            ->where('role', 'student')
+            ->where('account_status', 'active')
+            ->whereRaw('UPPER(TRIM(student_id)) = ?', [$studentId])
+            ->first();
+
+        if (! $student) {
+            throw ValidationException::withMessages([
+                'student_id' => 'Student account not found or inactive. Contact an administrator to verify the matric number or create/activate the account.',
+            ]);
+        }
+
+        if ($this->activityStudentQuery($application)
+            ->whereRaw('UPPER(TRIM(activity_students.student_id)) = ?', [$studentId])
+            ->exists()) {
+            throw ValidationException::withMessages([
+                'student_id' => 'This student is already listed for the activity.',
+            ]);
+        }
+
+        $gender = $student->student?->gender ?: $this->studentAttribute('gender', $studentId);
+        $icNumber = $student->student?->ic_number ?: $this->studentAttribute('ic_number', $studentId);
+
+        ActivityParticipation::query()->create([
+            'activity_application_id' => $application->id,
+            'academic_year' => $application->academic_year,
+            'semester' => $application->semester,
+            'student_id' => $studentId,
+            'student_name' => $student->name,
+            'gender' => $gender,
+            'ic_number' => $icNumber,
+            'phone_number' => $this->studentAttribute('phone_number', $studentId),
+            'student_email' => $student->email,
+            'role' => $validated['role'],
+            'merit_allocation' => 0,
+        ]);
+
+        return redirect()->route('activity-applications.students', $application)
+            ->with('success', "{$student->name} was added to the activity.");
+    }
+
+    private function studentAttribute(string $field, string $studentId): ?string
+    {
+        $sources = [
+            'gender' => [
+                ['activity_participations', 'student_id'],
+                ['student_participations', 'matric_number'],
+                ['student_committee_positions', 'matric_number'],
+                ['hostel_student_profiles', 'matric_number'],
+            ],
+            'ic_number' => [
+                ['activity_participations', 'student_id'],
+                ['student_participations', 'matric_number'],
+                ['student_committee_positions', 'matric_number'],
+            ],
+            'phone_number' => [
+                ['activity_participations', 'student_id'],
+                ['student_participations', 'matric_number'],
+                ['student_committee_positions', 'matric_number'],
+            ],
+        ];
+
+        foreach ($sources[$field] ?? [] as [$table, $studentIdColumn]) {
+            $value = DB::table($table)
+                ->whereRaw('UPPER(TRIM(' . $studentIdColumn . ')) = ?', [$studentId])
+                ->whereNotNull($field)
+                ->where($field, '<>', '')
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id')
+                ->value($field);
+
+            if (is_string($value) && trim($value) !== '') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    public function staffDocument(Request $request, ActivityApplication $application): StreamedResponse
+    {
+        $this->authorizeOwner($request, $application);
+        abort_unless(
+            $application->proposal_document_path
+                && Storage::disk('local')->exists($application->proposal_document_path),
+            404,
+        );
+
+        return Storage::disk('local')->response(
+            $application->proposal_document_path,
+            basename($application->proposal_document_path),
+            ['Content-Type' => 'application/pdf'],
+            'inline',
+        );
+    }
+
+    public function staffDocumentFile(
+        Request $request,
+        ActivityApplication $application,
+        ActivityApplicationDocument $document,
+    ): StreamedResponse {
+        $this->authorizeOwner($request, $application);
+        abort_unless($document->activity_application_id === $application->id, 404);
+        abort_unless(Storage::disk('local')->exists($document->file_path), 404);
+
+        return Storage::disk('local')->response(
+            $document->file_path,
+            $document->original_name,
+            ['Content-Type' => 'application/pdf'],
+            'inline',
+        );
     }
 
     public function studentsCsv(Request $request, ActivityApplication $application): StreamedResponse
     {
         $this->authorizeOwner($request, $application);
+        abort_unless($application->status === 'approved', 403);
+
         $validated = $request->validate([
             'role' => ['nullable', Rule::in(self::PARTICIPATION_ROLES)],
         ]);
         $query = $this->activityStudentQuery($application)
-            ->when($validated['role'] ?? null, fn ($query, $role) => $query->where('role', $role))
-            ->orderBy('student_name');
+            ->when($validated['role'] ?? null, fn ($query, $role) => $query->where('activity_students.role', $role))
+            ->orderBy('activity_students.student_name');
         $filename = Str::slug($application->activity_name ?: 'activity') . '-students.csv';
 
         return response()->streamDownload(static function () use ($query, $application): void {
@@ -221,7 +415,6 @@ class ActivityApplicationController extends Controller
                 'IC Number',
                 'Phone',
                 'Faculty',
-                'Current College',
                 'Role',
                 'Email',
                 'Merit Allocation',
@@ -239,7 +432,6 @@ class ActivityApplicationController extends Controller
                     $participation->ic_number,
                     $participation->phone_number,
                     $participation->faculty,
-                    $participation->current_college,
                     $participation->role,
                     $participation->student_email,
                     $participation->merit_allocation,
@@ -386,7 +578,7 @@ class ActivityApplicationController extends Controller
 
         if ($existingCount + $newDocumentCount - ($replacingLegacyDocument ? 1 : 0) > 3) {
             throw ValidationException::withMessages([
-                'proposal_documents' => 'An application can have a maximum of 3 paperwork PDF files.',
+                'proposal_documents' => 'An application can have a maximum of 3 approval letter PDF files.',
             ]);
         }
     }
@@ -397,7 +589,7 @@ class ActivityApplicationController extends Controller
             $path = $document->store('activity-proposals', 'local');
 
             if ($path === false) {
-                throw new RuntimeException('A paperwork document could not be stored.');
+                throw new RuntimeException('An approval letter could not be stored.');
             }
 
             $application->paperworkDocuments()->create([

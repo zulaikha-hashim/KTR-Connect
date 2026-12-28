@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\ActivityApplication;
+use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -39,6 +41,13 @@ class StudentParticipationUploadTest extends TestCase
                 ->where('approvedApplications.0.google_sheet_url', 'https://docs.google.com/spreadsheets/d/activity-sheet/edit'));
     }
 
+    public function test_activity_participation_tables_do_not_store_current_college(): void
+    {
+        foreach (['activity_participations', 'student_participations', 'student_committee_positions'] as $table) {
+            $this->assertFalse(Schema::hasColumn($table, 'current_college'));
+        }
+    }
+
     public function test_csv_upload_stores_student_data_and_merit_for_the_approved_activity(): void
     {
         $application = $this->makeActivityApplication('approved');
@@ -51,7 +60,7 @@ class StudentParticipationUploadTest extends TestCase
             'role' => 'Participant',
             'csv_file' => UploadedFile::fake()->createWithContent(
                 'students.csv',
-                "student_id,name,gender,ic_number,phone_number,faculty,email,program\nA23CS0001,Sample Student,Female,000000-00-0000,0123456789,Computing,student@example.test,Computer Science\n",
+                "student_id,name,gender,ic_number,phone_number,faculty,current_college,email,program\nA23CS0001,Sample Student,Female,000000-00-0000,0123456789,Computing,KTR,student@example.test,Computer Science\n",
             ),
         ];
         $this->post('/admin/students/upload/preview', $uploadData)
@@ -69,7 +78,7 @@ class StudentParticipationUploadTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('studentPreview.activity_name', 'Approved Activity')
                 ->where('studentPreview.rows.0.gender', 'Female')
-                ->where('studentPreview.rows.0.current_college', null));
+                ->where('studentPreview.rows.0.additional_data', ['program' => 'Computer Science']));
 
         $this->post('/admin/students/upload', [
             'academic_year' => '2026/2027',
@@ -84,7 +93,6 @@ class StudentParticipationUploadTest extends TestCase
                 'ic_number' => '000000-00-0000',
                 'phone_number' => '0123456789',
                 'faculty' => 'Computing',
-                'current_college' => null,
                 'student_email' => 'student@example.test',
                 'additional_data' => ['program' => 'Computer Science'],
             ]],
@@ -108,6 +116,147 @@ class StudentParticipationUploadTest extends TestCase
             ['program' => 'Computer Science'],
             json_decode($record->additional_data, true),
         );
+    }
+
+    public function test_admin_can_add_an_active_registered_student_and_the_student_sees_the_activity(): void
+    {
+        $application = $this->makeActivityApplication('approved');
+        Student::query()->create([
+            'student_id' => 'A23CS0001',
+            'name' => 'Registered Student',
+        ]);
+        $student = User::factory()->create([
+            'student_id' => 'A23CS0001',
+            'name' => 'Registered Student',
+            'email' => 'registered-student@example.test',
+            'role' => 'student',
+            'account_status' => 'active',
+        ]);
+
+        $this->post(route('admin.students.upload.registered'), [
+            'student_id' => ' a23cs0001 ',
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'activity_application_id' => $application->id,
+            'merit_allocation' => 12,
+            'role' => 'Participant',
+        ])
+            ->assertRedirect(route('admin.students.upload.create', [
+                'academic_year' => '2026/2027',
+                'semester' => 1,
+            ]))
+            ->assertSessionHas('success', 'Added Registered Student to Approved Activity.');
+
+        $this->assertDatabaseHas('activity_participations', [
+            'activity_application_id' => $application->id,
+            'student_id' => 'A23CS0001',
+            'student_name' => 'Registered Student',
+            'student_email' => 'registered-student@example.test',
+            'role' => 'Participant',
+            'merit_allocation' => 12,
+        ]);
+
+        $this->actingAs($student)
+            ->get(route('student.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Student/Dashboard')
+                ->has('activities', 1)
+                ->where('activities.0.activity_name', 'Approved Activity')
+                ->where('activities.0.participation_role', 'Participant')
+                ->where('activities.0.merit_allocation', 12));
+    }
+
+    public function test_adding_a_registered_student_rejects_missing_accounts_and_duplicate_assignments(): void
+    {
+        $application = $this->makeActivityApplication('approved');
+        Student::query()->create([
+            'student_id' => 'A23CS0001',
+            'name' => 'Student Example',
+        ]);
+        User::factory()->create([
+            'student_id' => 'A23CS0001',
+            'role' => 'student',
+            'account_status' => 'active',
+        ]);
+        $data = [
+            'student_id' => 'A23CS0001',
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'activity_application_id' => $application->id,
+            'merit_allocation' => 12,
+            'role' => 'Participant',
+        ];
+
+        $this->from('/admin/students/upload')
+            ->post(route('admin.students.upload.registered'), [...$data, 'student_id' => 'UNKNOWN'])
+            ->assertRedirect('/admin/students/upload')
+            ->assertSessionHasErrors('student_id');
+
+        $this->post(route('admin.students.upload.registered'), $data)->assertRedirect();
+        $this->from('/admin/students/upload')
+            ->post(route('admin.students.upload.registered'), $data)
+            ->assertRedirect('/admin/students/upload')
+            ->assertSessionHasErrors('student_id');
+
+        $this->assertDatabaseCount('activity_participations', 1);
+    }
+
+    public function test_staff_can_assign_registered_students_only_to_their_own_approved_activities(): void
+    {
+        $staff = User::factory()->create(['role' => 'staff']);
+        $otherStaff = User::factory()->create(['role' => 'staff']);
+        $ownActivity = $this->makeActivityApplication('approved', 'Staff Activity');
+        $ownActivity->update(['felo_id' => $staff->id]);
+        $otherActivity = $this->makeActivityApplication('approved', 'Other Staff Activity');
+        $otherActivity->update(['felo_id' => $otherStaff->id]);
+        Student::query()->create([
+            'student_id' => 'A23CS0001',
+            'name' => 'Student Example',
+        ]);
+        User::factory()->create([
+            'student_id' => 'A23CS0001',
+            'role' => 'student',
+            'account_status' => 'active',
+        ]);
+
+        $this->actingAs($staff)
+            ->get(route('staff.students.upload.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('UploadStudentName')
+                ->has('approvedApplications', 1)
+                ->where('approvedApplications.0.id', $ownActivity->id)
+                ->where('uploadPath', '/staff/students/upload')
+                ->where('participationPath', '/staff/students'));
+
+        $data = [
+            'student_id' => 'A23CS0001',
+            'academic_year' => '2026/2027',
+            'semester' => 1,
+            'activity_application_id' => $ownActivity->id,
+            'merit_allocation' => 12,
+            'role' => 'Participant',
+        ];
+        $this->post(route('staff.students.upload.registered'), $data)
+            ->assertRedirect(route('staff.students.upload.create', [
+                'academic_year' => '2026/2027',
+                'semester' => 1,
+            ]));
+
+        $this->from(route('staff.students.upload.create'))
+            ->post(route('staff.students.upload.registered'), [
+                ...$data,
+                'activity_application_id' => $otherActivity->id,
+            ])
+            ->assertRedirect(route('staff.students.upload.create'))
+            ->assertSessionHasErrors('activity_application_id');
+
+        $this->assertDatabaseCount('activity_participations', 1);
+        $this->assertDatabaseHas('activity_participations', [
+            'activity_application_id' => $ownActivity->id,
+            'student_id' => 'A23CS0001',
+        ]);
     }
 
     public function test_reupload_updates_existing_student_and_merit_record(): void
@@ -151,7 +300,6 @@ class StudentParticipationUploadTest extends TestCase
                     'ic_number' => null,
                     'phone_number' => null,
                     'faculty' => null,
-                    'current_college' => null,
                     'student_email' => null,
                     'additional_data' => [],
                 ]],
@@ -248,7 +396,6 @@ class StudentParticipationUploadTest extends TestCase
                 'ic_number' => null,
                 'phone_number' => null,
                 'faculty' => null,
-                'current_college' => null,
                 'student_email' => null,
                 'additional_data' => [],
             ]],
@@ -268,7 +415,6 @@ class StudentParticipationUploadTest extends TestCase
             'ic_number' => '000000-00-0000',
             'phone_number' => '0123456789',
             'faculty' => 'Computing',
-            'current_college' => 'Kolej Tun Razak',
             'student_email' => '',
             'additional_data' => '{}',
         ])->assertRedirect(route('admin.students.upload.create', [
@@ -285,7 +431,6 @@ class StudentParticipationUploadTest extends TestCase
             'ic_number' => '000000-00-0000',
             'phone_number' => '0123456789',
             'faculty' => 'Computing',
-            'current_college' => 'Kolej Tun Razak',
         ]);
     }
 
@@ -335,7 +480,8 @@ class StudentParticipationUploadTest extends TestCase
             ->assertHeader('content-type', 'application/pdf')
             ->assertSee('%PDF-1.4', false)
             ->assertSee('student_id or matric_no, name, ic_number, phone_number, faculty', false)
-            ->assertSee('Optional columns: current_college, gender, and email.', false);
+            ->assertSee('Optional columns: gender and email.', false)
+            ->assertSee('legacy college columns, which are ignored.', false);
     }
 
     private function makeActivityApplication(

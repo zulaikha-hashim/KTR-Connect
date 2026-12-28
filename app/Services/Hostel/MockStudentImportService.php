@@ -6,9 +6,11 @@ use App\Models\HostelAcademicSession;
 use App\Models\HostelBed;
 use App\Models\HostelReservation;
 use App\Models\HostelStudentProfile;
+use App\Models\Student;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -87,7 +89,7 @@ class MockStudentImportService
             ]);
         }
 
-        return DB::transaction(function () use (
+        $result = DB::transaction(function () use (
             $source,
             $fromWorkbook,
             $academicSession
@@ -99,58 +101,126 @@ class MockStudentImportService
                 'allocations_created' => 0,
                 'allocations_unchanged' => 0,
             ];
+            $accountsToSetUp = [];
 
             foreach ($source['students'] as $student) {
+                $matricNumber = $student['matric_number'];
+                $studentRecord = Student::query()
+                    ->where('student_id', $matricNumber)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $studentRecord) {
+                    throw ValidationException::withMessages([
+                        'simulation' =>
+                            "No student record exists for matric number {$matricNumber}. "
+                            . 'Sync the student record before importing this roster.',
+                    ]);
+                }
+
                 $profile = HostelStudentProfile::query()
-                    ->where('matric_number', $student['matric_number'])
+                    ->where('matric_number', $matricNumber)
                     ->lockForUpdate()
                     ->first();
 
                 $isNew = $profile === null;
+                $account = User::query()
+                    ->where('student_id', $matricNumber)
+                    ->lockForUpdate()
+                    ->first();
 
                 if ($profile !== null) {
                     if ($profile->source !== 'mock_utmdigital') {
                         throw ValidationException::withMessages([
                             'simulation' =>
                                 'This import cannot overwrite a student from another source: '
-                                . $student['matric_number'],
+                                . $matricNumber,
                         ]);
                     }
 
-                    $user = User::query()
+                    $profileUser = User::query()
                         ->whereKey($profile->user_id)
                         ->lockForUpdate()
                         ->firstOrFail();
-
                     $this->checkGenderChange($profile, $student);
-                } else {
-                    $email = strtolower($student['matric_number'])
-                        . '@mock-utmdigital.example.invalid';
 
-                    if (User::query()->where('email', $email)->exists()) {
+                    if ($account && ! $profileUser->is($account)) {
                         throw ValidationException::withMessages([
                             'simulation' =>
-                                'A conflicting user record already exists for '
-                                . $student['matric_number']
-                                . '. No student data was imported.',
+                                "The simulation profile for {$matricNumber} is linked to a different account. "
+                                . 'Reconcile the existing profile before importing again.',
                         ]);
                     }
 
-                    $user = User::create([
+                    $user = $account ?? $profileUser;
+                } else {
+                    $user = $account;
+                    $profile = new HostelStudentProfile;
+                }
+
+                $isLegacyMockAccount = $profile !== null
+                    && $user !== null
+                    && $user->student_id === null
+                    && str_ends_with($user->email, '@mock-utmdigital.example.invalid');
+
+                if ($user && $user->role !== 'student' && ! $isLegacyMockAccount) {
+                    throw ValidationException::withMessages([
+                        'simulation' =>
+                            "The account for {$matricNumber} is not a student account. "
+                            . 'No student data was imported.',
+                    ]);
+                }
+
+                if (! $user) {
+                    $email = $this->registeredEmailForAccount($studentRecord, $matricNumber);
+
+                    $user = new User([
                         'name' => $student['full_name'],
                         'email' => $email,
-                        'password' => Str::random(64),
+                        'password' => Str::password(48),
+                        'role' => 'student',
+                        'student_id' => $matricNumber,
+                        'account_status' => 'active',
                     ]);
+                    $user->save();
+                    $accountsToSetUp[] = [
+                        'email' => $email,
+                        'matric_number' => $matricNumber,
+                    ];
+                } elseif (
+                    $user->student_id === null
+                    && str_ends_with($user->email, '@mock-utmdigital.example.invalid')
+                    && $profile !== null
+                ) {
+                    $email = $this->registeredEmailForAccount($studentRecord, $matricNumber);
 
-                    $profile = new HostelStudentProfile([
-                        'user_id' => $user->id,
+                    $user->forceFill([
+                        'name' => $student['full_name'],
+                        'email' => $email,
+                        'password' => Str::password(48),
+                        'role' => 'student',
+                        'student_id' => $matricNumber,
+                        'account_status' => 'active',
+                    ])->save();
+                    $accountsToSetUp[] = [
+                        'email' => $email,
+                        'matric_number' => $matricNumber,
+                    ];
+                } elseif ($user->student_id !== $matricNumber) {
+                    throw ValidationException::withMessages([
+                        'simulation' =>
+                            "The simulation profile for {$matricNumber} is not linked to its student account. "
+                            . 'Reconcile the existing profile before importing again.',
                     ]);
                 }
 
                 $user->name = $student['full_name'];
+                if ($profile->exists === false) {
+                    $profile->user_id = $user->id;
+                }
 
                 $profile->fill([
-                    'matric_number' => $student['matric_number'],
+                    'matric_number' => $matricNumber,
                     'faculty' => $student['faculty'],
                     'gender' => $student['gender'],
                     'source' => 'mock_utmdigital',
@@ -186,8 +256,48 @@ class MockStudentImportService
                 ...$counts,
                 'total' => count($source['students']),
                 'academic_session' => $academicSession?->name,
+                'accounts_to_set_up' => $accountsToSetUp,
             ];
         }, 3);
+
+        foreach ($result['accounts_to_set_up'] as $account) {
+            $status = Password::sendResetLink(['email' => $account['email']]);
+
+            if ($status !== Password::RESET_LINK_SENT) {
+                throw ValidationException::withMessages([
+                    'simulation' =>
+                        "The student account for {$account['matric_number']} was created, "
+                        . 'but its password setup email could not be sent: ' . __($status),
+                ]);
+            }
+        }
+
+        unset($result['accounts_to_set_up']);
+
+        return $result;
+    }
+
+    private function registeredEmailForAccount(Student $student, string $matricNumber): string
+    {
+        $email = strtolower(trim((string) $student->email));
+
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw ValidationException::withMessages([
+                'simulation' =>
+                    "No valid email address is recorded for {$matricNumber}. "
+                    . 'Update the student record before importing this roster.',
+            ]);
+        }
+
+        if (User::query()->where('email', $email)->exists()) {
+            throw ValidationException::withMessages([
+                'simulation' =>
+                    "The email recorded for {$matricNumber} belongs to another account. "
+                    . 'Reconcile the account details before importing.',
+            ]);
+        }
+
+        return $email;
     }
 
     private function importAssignedAllocation(

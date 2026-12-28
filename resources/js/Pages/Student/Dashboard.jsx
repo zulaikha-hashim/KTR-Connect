@@ -1,6 +1,7 @@
 import AppLayout from '../../Components/AppLayout';
 import CollegeOrganizationChart from '../../Components/CollegeOrganizationChart';
 import { Link } from '@inertiajs/react';
+import { formatActivityDateTime } from '../activityDateTime';
 import { useState } from 'react';
 
 const meritChartColors = [
@@ -396,6 +397,7 @@ export default function StudentDashboard({
   availableFellows = null,
   meritBreakdown = [],
   monthlyParticipation = [],
+  participationActivities = [],
   staffAvailability = [],
   studentName = null,
 }) {
@@ -458,7 +460,7 @@ export default function StudentDashboard({
 
         <CollegeStaffAvailability staffAvailability={staffAvailability} />
 
-        <section id="activities" className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm sm:p-6">
+        <section id="upcoming-activities" className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm sm:p-6">
           <div className="mb-4">
             <h2 className="font-headline-lg text-xl font-bold text-on-surface">Upcoming Activities</h2>
             <p className="mt-1 text-sm text-secondary">Approved events and programmes open to students.</p>
@@ -495,6 +497,40 @@ export default function StudentDashboard({
           ) : (
             <p className="rounded-xl bg-surface-container-low px-4 py-8 text-center text-sm text-secondary">
               No upcoming activities are available right now.
+            </p>
+          )}
+        </section>
+
+        <section id="activities" className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm sm:p-6">
+          <div className="mb-4">
+            <h2 className="font-headline-lg text-xl font-bold text-on-surface">My Activity Participation</h2>
+            <p className="mt-1 text-sm text-secondary">Activities recorded for your student account.</p>
+          </div>
+          {participationActivities.length ? (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {participationActivities.map((activity) => (
+                <article className="flex flex-col rounded-xl border border-surface-container p-5" key={activity.id}>
+                  <h3 className="font-bold text-on-surface">{activity.activity_name}</h3>
+                  <p className="mt-2 text-sm text-on-surface-variant">{activity.organization || 'Kolej Tun Razak'}</p>
+                  <p className="mt-3 text-sm text-on-surface-variant">
+                    {activity.academic_year} · Semester {activity.semester}
+                  </p>
+                  <p className="mt-3 text-sm text-on-surface-variant">
+                    {formatActivityDateTime(activity.start_at, 'Date to be announced')}{activity.venue ? ` · ${activity.venue}` : ''}
+                  </p>
+                  {activity.participation_role && <p className="mt-2 text-sm text-secondary">Role: {activity.participation_role}</p>}
+                  {activity.merit_allocation > 0 && <p className="mt-2 text-sm text-secondary">Merit earned: {activity.merit_allocation}</p>}
+                  {activity.google_sheet_url && (
+                    <a className="mt-auto pt-5 text-sm font-semibold text-primary hover:underline" href={activity.google_sheet_url} rel="noreferrer" target="_blank">
+                      Registration information
+                    </a>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-surface-container-low px-4 py-8 text-center text-sm text-secondary">
+              No activity participation records match your account yet.
             </p>
           )}
         </section>

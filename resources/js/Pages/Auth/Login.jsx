@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm, usePage } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import FlashMessage from '../../Components/FlashMessage';
 
 const roles = [
@@ -105,6 +105,12 @@ export default function Login() {
                 </span>
               </button>
             </div>
+          </div>
+
+          <div className="-mt-2 text-right">
+            <Link className="text-sm font-semibold text-primary hover:underline" href="/forgot-password">
+              Forgot password?
+            </Link>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-on-surface-variant">

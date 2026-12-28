@@ -20,7 +20,6 @@ class StudentCommitteePosition extends Model
         'ic_number',
         'phone_number',
         'faculty',
-        'current_college',
         'student_email',
     ];
     protected $casts = ['activity_date' => 'date:Y-m-d'];

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import AppLayout from '../Components/AppLayout';
+import { formatActivityDateRange, formatActivityDateTime } from './activityDateTime';
 
 const VenueMap = lazy(() => import('../Components/VenueMap'));
 
@@ -50,18 +51,6 @@ const statusStyles = {
   approved: 'bg-tertiary-fixed text-tertiary',
   rejected: 'bg-error-container text-error',
 };
-
-function formatDate(value) {
-  if (!value) return 'Not scheduled';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not scheduled';
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
-}
 
 function toDateTimeLocal(value) {
   if (!value) return '';
@@ -373,7 +362,7 @@ export default function ActivityApplication({ applications = [] }) {
               </span>
             </div>
             <h1 className="font-headline-lg text-headline-lg font-bold tracking-tight text-on-surface">Student's Activities Applications</h1>
-            <p className="mt-1 font-body-md text-body-md text-secondary">Create student's activity paperwork</p>
+            <p className="mt-1 font-body-md text-body-md text-secondary">Create activity applications and upload approval letters</p>
           </div>
           
           <button
@@ -509,8 +498,8 @@ export default function ActivityApplication({ applications = [] }) {
                       </td>
                       <td className="px-space-md py-4">
                         <div className="font-body-sm text-body-sm font-medium text-on-surface">
-                          {application.start_at ? formatDate(application.start_at) : 'Not scheduled'}
-                          {application.end_at ? ` – ${formatDate(application.end_at)}` : ''}
+                          {formatActivityDateTime(application.start_at)}
+                          {application.end_at ? ` – ${formatActivityDateTime(application.end_at)}` : ''}
                         </div>
                         <div className="mt-0.5 font-body-sm text-body-sm text-secondary">{application.venue || 'Venue not set'}</div>
                       </td>
@@ -607,10 +596,9 @@ export default function ActivityApplication({ applications = [] }) {
                 ['Director name', detailsApplication.director_name || 'Not provided'],
                 ['Semester', detailsApplication.semester ? `Semester ${detailsApplication.semester}` : 'Not provided'],
                 ['Sesi', detailsApplication.academic_year || 'Not provided'],
-                ['Start', formatDate(detailsApplication.start_at)],
-                ['End', formatDate(detailsApplication.end_at)],
-              ].map(([label, value]) => (
-                <div className="min-w-0 rounded-lg bg-surface-container-low p-space-md" key={label}>
+                ['Activity date', formatActivityDateRange(detailsApplication.start_at, detailsApplication.end_at), 'sm:col-span-2'],
+              ].map(([label, value, className = '']) => (
+                <div className={`min-w-0 rounded-lg bg-surface-container-low p-space-md ${className}`} key={label}>
                   <p className="font-label-sm text-label-sm text-secondary">{label}</p>
                   <p className="mt-0.5 font-body-md text-body-md font-semibold text-on-surface">{value}</p>
                 </div>
@@ -627,6 +615,28 @@ export default function ActivityApplication({ applications = [] }) {
                   {detailsApplication.remarks || 'No remarks provided.'}
                 </p>
               </div>
+              <div className="min-w-0 rounded-lg bg-surface-container-low p-space-md sm:col-span-2">
+                <p className="font-label-sm text-label-sm font-semibold text-on-surface">Uploaded approval letters</p>
+                {detailsApplication.paperwork_files?.length ? (
+                  <ul className="mt-2 space-y-2">
+                    {detailsApplication.paperwork_files.map((file) => (
+                      <li key={file.url}>
+                        <a
+                          className="inline-flex items-center gap-2 font-body-md text-body-md text-primary underline hover:text-primary/80"
+                          href={file.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span>
+                          View {file.name}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 font-body-md text-body-md text-secondary">No approval letters uploaded.</p>
+                )}
+              </div>
               {detailsApplication.review_notes && (
                 <div className="rounded-lg bg-error-container p-space-md sm:col-span-2">
                   <p className="font-label-sm text-label-sm font-semibold text-error">Admin review notes</p>
@@ -638,13 +648,26 @@ export default function ActivityApplication({ applications = [] }) {
               </div>
             </div>
             <footer className="flex justify-end gap-2 border-t border-surface-container bg-surface-container-low p-space-lg">
-              <Link
-                className="mr-auto inline-flex items-center gap-2 rounded-lg bg-tertiary px-4 py-2 font-label-md text-label-md text-on-tertiary hover:brightness-95"
-                href={`/activity-applications/${detailsApplication.id}/students`}
-              >
-                <span className="material-symbols-outlined text-[18px]">groups</span>
-                List of Students
-              </Link>
+              {detailsApplication.status === 'approved' ? (
+                <Link
+                  className="mr-auto inline-flex items-center gap-2 rounded-lg bg-tertiary px-4 py-2 font-label-md text-label-md text-on-tertiary hover:brightness-95"
+                  href={`/activity-applications/${detailsApplication.id}/students`}
+                >
+                  <span className="material-symbols-outlined text-[18px]">groups</span>
+                  List of Students
+                </Link>
+              ) : (
+                <button
+                  aria-disabled="true"
+                  className="mr-auto inline-flex cursor-not-allowed items-center gap-2 rounded-lg bg-surface-container px-4 py-2 font-label-md text-label-md text-secondary opacity-50"
+                  disabled
+                  title="Student lists are available after approval"
+                  type="button"
+                >
+                  <span className="material-symbols-outlined text-[18px]">groups</span>
+                  List of Students
+                </button>
+              )}
               <button
                 className="rounded-lg px-4 py-2 font-label-md text-label-md text-secondary hover:bg-surface-container"
                 onClick={() => setDetailsId(null)}
@@ -679,7 +702,7 @@ export default function ActivityApplication({ applications = [] }) {
                   <div className="mb-0.5 flex items-center gap-2">
                     <span className="rounded bg-primary-fixed px-2 py-0.5 font-label-sm text-label-sm font-bold text-primary">Activity Application</span>
                   </div>
-                  <h2 className="font-headline-md text-headline-md font-bold leading-tight text-on-surface" id="modal-title">{editingApplication ? 'Edit Activity Paperwork' : 'New Activity Paperwork'}</h2>
+                  <h2 className="font-headline-md text-headline-md font-bold leading-tight text-on-surface" id="modal-title">{editingApplication ? 'Edit Activity Application' : 'New Activity Application'}</h2>
                   <p className="font-body-sm text-body-sm text-secondary">
                     {editingApplication?.status === 'rejected'
                       ? 'Update the rejected application and resubmit it for approval.'
@@ -851,12 +874,12 @@ export default function ActivityApplication({ applications = [] }) {
                 </section>
 
                 <section className="space-y-space-md">
-                  <h3 className="font-headline-sm text-headline-sm font-bold text-on-surface">Paperwork Document</h3>
+                  <h3 className="font-headline-sm text-headline-sm font-bold text-on-surface">Approval Letter</h3>
                   <div className="rounded-xl border-2 border-dashed border-outline-variant bg-surface-container-low p-space-lg">
                     <div className="mb-3 flex items-center gap-3">
                       <span className="material-symbols-outlined text-[28px] text-primary">cloud_upload</span>
                       <div>
-                        <p className="font-label-md text-label-md font-semibold text-on-surface">Choose a paperwork PDF</p>
+                        <p className="font-label-md text-label-md font-semibold text-on-surface">Choose an approval letter PDF</p>
                         <p className="font-body-sm text-body-sm text-secondary">
                           Optional, maximum 3 PDF files per application and 10 MB each.
                           {editingApplication?.paperwork_document_count > 0
