@@ -5,6 +5,8 @@ const sharedNavigation = [
     title: 'Student Resident',
     items: [
       { label: 'Dashboard', icon: 'verified', path: 'student-dashboard', href: '/student/dashboard' },
+      { label: 'College Org Chart', icon: 'account_tree', path: 'student-org-chart', href: '/student/organization-chart' },
+      { label: 'Fellow Duty Roster', icon: 'event_available', path: 'student-duty-roster', href: '/student/duty-roster' },
       { label: 'View Merit', icon: 'workspace_premium', path: 'student-merit', href: '/student/merit' },
       { label: 'PIC directory', icon: 'contacts', path: 'student-pic-directory', href: '/student/support' },
       { label: 'MyRoom', icon: 'bed', path: 'student-hostel-my-room', href: '/student/hostel/my-room' },
@@ -107,7 +109,7 @@ function mergeNavigation(pageSections = [], role) {
   return merged.filter((section) => section.items.length > 0);
 }
 
-export default function AppSidebar({ pageSections = [] }) {
+export default function AppSidebar({ pageSections = [], mobileOpen = false, onClose }) {
   const { url, component, props } = usePage();
   const currentPath = url.split(/[?#]/)[0];
   const currentQuery = url.split('?')[1]?.split('#')[0] ?? '';
@@ -140,55 +142,74 @@ export default function AppSidebar({ pageSections = [] }) {
   }));
 
   return (
-    <aside className="fixed left-0 top-0 z-50 flex h-full w-72 flex-col bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
-      <div className="flex h-16 items-center gap-3 bg-surface-container-lowest px-space-lg">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-container text-on-primary shadow-sm">
-          <span className="material-symbols-outlined text-[24px]">school</span>
-        </div>
-        <div className="flex flex-col">
-          <span className="font-headline-sm text-headline-sm leading-tight text-primary">
-            Kolej Tun Razak
-          </span>
-          <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">
-            UTM Residensi &amp; Merit
-          </span>
-        </div>
-      </div>
-
-      <div className="flex-1 space-y-space-md overflow-y-auto px-space-md py-space-md">
-        {sections.map((section) => (
-          <div className="space-y-space-xs pt-space-xs" key={section.title}>
-            <p className="px-space-sm font-label-sm text-label-sm uppercase tracking-wider text-secondary">
-              {section.title}
-            </p>
-            <nav className="space-y-1">
-              {section.items.map((item) => (
-                <a
-                  aria-current={item.active ? 'page' : undefined}
-                  className={`flex items-center gap-3 rounded-lg px-space-sm py-2.5 transition-all ${
-                    item.active
-                      ? 'bg-primary-container font-label-lg text-on-primary shadow-sm'
-                      : 'font-body-md text-body-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
-                  }`}
-                  data-path={item.path}
-                  href={item.href}
-                  key={item.label}
-                >
-                  <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
-                  <span>{item.label}</span>
-                </a>
-              ))}
-            </nav>
+    <>
+      {mobileOpen && (
+        <button
+          aria-label="Close navigation menu"
+          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+          onClick={onClose}
+          type="button"
+        />
+      )}
+      <aside className={`fixed left-0 top-0 z-50 h-full w-72 flex-col bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)] ${mobileOpen ? 'flex' : 'hidden'} lg:flex`}>
+        <div className="flex h-16 items-center gap-3 bg-surface-container-lowest px-space-lg">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-container text-on-primary shadow-sm">
+            <span className="material-symbols-outlined text-[24px]">school</span>
           </div>
-        ))}
-      </div>
-
-      <div className="bg-surface-container-low p-space-md">
-        <div className="flex items-center justify-between text-on-surface-variant">
-          <span className="font-label-sm text-label-sm">UTM Skudai Campus</span>
-          <span className="font-code text-code text-secondary">v2.6.4</span>
+          <div className="flex flex-col">
+            <span className="font-headline-sm text-headline-sm leading-tight text-primary">
+              Kolej Tun Razak
+            </span>
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">
+              UTM Residensi &amp; Merit
+            </span>
+          </div>
+          <button
+            aria-label="Close navigation menu"
+            className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-surface-container hover:text-on-surface lg:hidden"
+            onClick={onClose}
+            type="button"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined">close</span>
+          </button>
         </div>
-      </div>
-    </aside>
+
+        <div className="flex-1 space-y-space-md overflow-y-auto px-space-md py-space-md">
+          {sections.map((section) => (
+            <div className="space-y-space-xs pt-space-xs" key={section.title}>
+              <p className="px-space-sm font-label-sm text-label-sm uppercase tracking-wider text-secondary">
+                {section.title}
+              </p>
+              <nav className="space-y-1">
+                {section.items.map((item) => (
+                  <a
+                    aria-current={item.active ? 'page' : undefined}
+                    className={`flex items-center gap-3 rounded-lg px-space-sm py-2.5 transition-all ${
+                      item.active
+                        ? 'bg-primary-container font-label-lg text-on-primary shadow-sm'
+                        : 'font-body-md text-body-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                    }`}
+                    data-path={item.path}
+                    href={item.href}
+                    key={item.label}
+                    onClick={onClose}
+                  >
+                    <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
+                    <span>{item.label}</span>
+                  </a>
+                ))}
+              </nav>
+            </div>
+          ))}
+        </div>
+
+        <div className="bg-surface-container-low p-space-md">
+          <div className="flex items-center justify-between text-on-surface-variant">
+            <span className="font-label-sm text-label-sm">UTM Skudai Campus</span>
+            <span className="font-code text-code text-secondary">v2.6.4</span>
+          </div>
+        </div>
+      </aside>
+    </>
   );
 }

@@ -20,6 +20,7 @@ use App\Http\Controllers\Student\Hostel\MyRoomController;
 use App\Http\Controllers\MeritReportController;
 
 use App\Http\Controllers\PicDirectoryController;
+use App\Http\Controllers\StudentOrganizationChartController;
 use App\Models\ActivityApplication;
 use App\Models\ActivityParticipation;
 use App\Models\AccountStatusHistory;
@@ -36,7 +37,6 @@ use App\Models\ResidentialRecord;
 use App\Models\StudentCommitteePosition;
 use App\Models\StudentParticipation;
 use App\Support\ActivityStudentReachMetrics;
-use App\Support\StudentDutyRosterData;
 use App\Models\User;
 use App\Support\ActivityParticipationMetrics;
 use App\Support\ResidentMeritLeaderboard;
@@ -107,6 +107,14 @@ Route::get('/student/dashboard', function (Request $request) {
 Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
     ->middleware(['auth', 'role:student'])
     ->name('student.duty-roster');
+Route::middleware(['auth', 'role:student'])->group(function () {
+    Route::get('/student/dashboard', [StudentOrganizationChartController::class, 'dashboard'])
+        ->name('student.dashboard');
+    Route::get('/student/organization-chart', [StudentOrganizationChartController::class, 'index'])
+        ->name('student.organization-chart');
+    Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
+        ->name('student.duty-roster');
+});
 
 Route::get('/student/merit', function (Request $request) {
     $participations = ActivityParticipation::query()

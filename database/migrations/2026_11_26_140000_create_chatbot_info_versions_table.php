@@ -27,6 +27,7 @@ return new class extends Migration
 
         DB::table('chatbot_infos')->orderBy('id')->get()->each(function ($chatbot) {
             $timestamp = $chatbot->updated_at ?? $chatbot->created_at ?? now();
+            $status = $chatbot->status === 'deployed' ? 'deployed' : 'draft';
 
             DB::table('chatbot_info_versions')->insert([
                 'chatbot_info_id' => $chatbot->id,
@@ -37,8 +38,8 @@ return new class extends Migration
                 'content' => $chatbot->content,
                 'faqs' => $chatbot->faqs ?? '[]',
                 'admin_id' => $chatbot->admin_id,
-                'status' => 'deployed',
-                'is_current' => true,
+                'status' => $status,
+                'is_current' => $status === 'deployed',
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ]);

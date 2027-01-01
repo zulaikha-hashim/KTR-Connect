@@ -220,7 +220,7 @@ class ChatbotInfoTest extends TestCase
         ]);
     }
 
-    public function test_existing_chatbot_content_is_copied_to_the_first_deployed_version_without_being_changed(): void
+    public function test_existing_chatbot_content_is_copied_to_initial_history_without_changing_its_status(): void
     {
         $faqs = [['question' => 'Where can I register?', 'answer' => 'Use the KTR Portal.']];
         $chatbot = ChatbotInfo::create([
@@ -241,8 +241,8 @@ class ChatbotInfoTest extends TestCase
         $this->assertDatabaseHas('chatbot_info_versions', [
             'chatbot_info_id' => $chatbot->id,
             'title' => 'Existing chatbot title',
-            'status' => 'deployed',
-            'is_current' => true,
+            'status' => 'draft',
+            'is_current' => false,
         ]);
     }
 

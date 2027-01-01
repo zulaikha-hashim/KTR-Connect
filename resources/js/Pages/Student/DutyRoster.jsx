@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from '@inertiajs/react';
 import AppLayout from '../../Components/AppLayout';
 
@@ -18,11 +19,17 @@ function formatPeriod(start, end) {
   return `${format(start)} – ${format(end, true)}`;
 }
 
+function initials(name = '') {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
+}
+
 function FellowPhoto({ person, className = '' }) {
-  if (!person?.photo_url) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (!person?.photo_url || imageFailed) {
     return (
       <div aria-hidden="true" className={`flex h-24 w-24 shrink-0 items-center justify-center rounded-xl bg-primary-container font-headline-lg font-bold text-on-primary ${className}`}>
-        {person?.name?.trim()?.[0]?.toUpperCase() ?? '?'}
+        {initials(person?.name)}
       </div>
     );
   }
@@ -31,11 +38,43 @@ function FellowPhoto({ person, className = '' }) {
     <img
       alt={person.name}
       className={`h-24 w-24 shrink-0 rounded-xl object-cover ${className}`}
-      onError={(event) => {
-        event.currentTarget.hidden = true;
-      }}
+      onError={() => setImageFailed(true)}
       src={person.photo_url}
     />
+  );
+}
+
+function ContactLink({ person }) {
+  if (!person) return null;
+
+  const whatsappNumber = person.whatsapp?.replace(/\D/g, '');
+
+  return (
+    <div className="mt-3 flex flex-wrap gap-3 text-sm">
+      {person.email && (
+        <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`mailto:${person.email}`}>
+          <span aria-hidden="true" className="material-symbols-outlined text-base">mail</span>
+          {person.email}
+        </a>
+      )}
+      {person.phone && (
+        <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`tel:${person.phone}`}>
+          <span aria-hidden="true" className="material-symbols-outlined text-base">call</span>
+          {person.phone}
+        </a>
+      )}
+      {whatsappNumber && (
+        <a
+          className="inline-flex items-center gap-1 text-primary hover:underline"
+          href={`https://wa.me/${whatsappNumber}`}
+          rel="noreferrer"
+          target="_blank"
+        >
+          <span aria-hidden="true" className="material-symbols-outlined text-base">chat</span>
+          WhatsApp
+        </a>
+      )}
+    </div>
   );
 }
 
@@ -54,27 +93,6 @@ function PersonLine({ label, person, status }) {
   );
 }
 
-function ContactLink({ person }) {
-  if (!person) return null;
-
-  return (
-    <div className="mt-3 flex flex-wrap gap-3 text-sm">
-      {person.email && (
-        <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`mailto:${person.email}`}>
-          <span aria-hidden="true" className="material-symbols-outlined text-base">mail</span>
-          {person.email}
-        </a>
-      )}
-      {person.phone && (
-        <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`tel:${person.phone}`}>
-          <span aria-hidden="true" className="material-symbols-outlined text-base">call</span>
-          {person.phone}
-        </a>
-      )}
-    </div>
-  );
-}
-
 function CurrentDutyCard({ assignment }) {
   if (!assignment) {
     return (
@@ -84,7 +102,7 @@ function CurrentDutyCard({ assignment }) {
           <div>
             <h2 className="font-headline-sm font-bold text-on-surface">No duty assignment for the current week</h2>
             <p className="mt-2 font-body-md text-secondary">
-              The current academic session has no published assignment for this duty period. Please check the semester roster or contact KTR College Office.
+              No assignment is published for this duty period. Please check the semester roster or contact KTR College Office.
             </p>
             <a className="mt-3 inline-flex items-center gap-2 font-label-md font-semibold text-primary hover:underline" href="tel:30128">
               <span aria-hidden="true" className="material-symbols-outlined text-lg">call</span>
@@ -209,7 +227,7 @@ function DutyRosterTable({ roster = [] }) {
           </thead>
           <tbody className="divide-y divide-surface-container font-body-sm">
             {roster.length ? roster.map((week) => (
-              <tr className={week.is_current ? 'bg-primary-fixed/50' : ''} key={week.id}>
+              <tr className={week.is_current ? 'bg-primary-fixed/50' : ''} key={week.id ?? week.academic_week}>
                 <td className="px-4 py-4 font-label-md font-bold text-on-surface">
                   Week {week.academic_week}
                   {week.is_current && <span className="ml-2 rounded-full bg-primary-container px-2 py-1 text-xs text-on-primary">Current</span>}

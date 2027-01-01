@@ -2,6 +2,7 @@ import '../../css/AppLayout.css';
 import AppSidebar from './AppSidebar';
 import AppTopbar from './AppTopbar';
 import FlashMessage from './FlashMessage';
+import { useState } from 'react';
 import { usePage } from '@inertiajs/react';
 import ToastNotification from './ToastNotification';
 
@@ -160,6 +161,7 @@ export default function AppLayout({
   profile,
   sessionLabel,
 }) {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { props } = usePage();
   const { url } = usePage();
   const currentPath = url.split(/[?#]/)[0];
@@ -200,13 +202,19 @@ export default function AppLayout({
 
   return (
     <div className="app-layout bg-background font-body-md text-on-surface antialiased">
-      <AppSidebar pageSections={navigationSections} />
+      <AppSidebar
+        mobileOpen={mobileNavOpen}
+        onClose={() => setMobileNavOpen(false)}
+        pageSections={navigationSections}
+      />
       <FlashMessage message={props.authStatus} />
 
       <ToastNotification />
 
-      <div className="flex min-h-screen flex-col pl-72">
+      <div className="flex min-h-screen flex-col pl-0 lg:pl-72">
         <AppTopbar
+          mobileNavOpen={mobileNavOpen}
+          onMenuClick={() => setMobileNavOpen((open) => !open)}
           sessionLabel={sessionLabel}
           profile={profile}
         />
