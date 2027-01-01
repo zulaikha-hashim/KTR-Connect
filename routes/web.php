@@ -64,6 +64,7 @@ Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
 
 Route::get('/student/dashboard', function (Request $request) {
     $studentId = strtoupper(trim((string) $request->user()->student_id));
+
     $activities = $studentId === ''
         ? collect()
         : ActivityParticipation::query()
@@ -74,14 +75,6 @@ Route::get('/student/dashboard', function (Request $request) {
             ->orderByDesc('id')
             ->get([
                 'id',
-                'activity_name',
-                'organization',
-                'start_at',
-                'venue',
-                'merit_tier',
-                'google_sheet_url',
-            ]),
-        'currentDuty' => app(StudentDutyRosterData::class)->currentAssignment(),
                 'activity_application_id',
                 'academic_year',
                 'semester',
@@ -106,7 +99,9 @@ Route::get('/student/dashboard', function (Request $request) {
     return Inertia::render('Student/Dashboard', [
         'activities' => $activities,
         'studentName' => $request->user()->name,
+        'currentDuty' => app(StudentDutyRosterData::class)->currentAssignment(),
     ]);
+
 })->middleware(['auth', 'role:student'])->name('student.dashboard');
 
 Route::get('/student/duty-roster', [StudentDutyRosterController::class, 'index'])
